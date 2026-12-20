@@ -5,15 +5,18 @@ const activity = $('#activity');
 const labels = {recommended:'추천',hold:'보류',closed:'종료',silent:'알림 생략',approved:'승인',rejected:'거절',pending:'승인 대기',created:'작성',saved:'저장'};
 let state;
 let busy = false;
+let startingBrief = '';
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
 const option = (value,label = value) => '<option value="' + escape(value) + '">' + escape(label) + '</option>';
 function show(tab) {
-  for (const name of ['home','notices','studio','portfolio','runs']) {
-    $('#' + name).hidden = name !== tab;
-    $('[data-tab="' + name + '"]').setAttribute('aria-current',name === tab ? 'page' : 'false');
+  $('#intro').dataset.view = tab;
+  const page = tab === 'outo' ? 'studio' : tab;
+  for (const name of ['home','notices','studio','portfolio','runs']) $('#' + name).hidden = name !== page;
+  for (const button of document.querySelectorAll('[data-tab]')) {
+    button.setAttribute('aria-current',button.dataset.tab === tab ? 'page' : 'false');
   }
-  $('#title').textContent = {home:'One More Orbit',notices:'OppO · 기회 탐색',studio:'ObsiO → OutO',portfolio:'Orbit Log',runs:'에이전트 실행 기록'}[tab];
-  $('#subtitle').textContent = {home:'기회를 찾고, 경험을 엮어, 결과물로 남기는 나만의 궤도.',notices:'공고를 분야와 접수 상태별로 찾아보세요.',studio:'공고에 맞는 아이디어를 고르고 직접 수정할 수 있는 초안을 만듭니다.',portfolio:'본인이 맡은 역할과 결과를 기록하고 초안을 검토하세요.',runs:'공고 원문, 판단 이유, 도구 호출과 승인 결과를 확인합니다.'}[tab];
+  $('#title').textContent = {home:'One More Orbit',notices:'OppO · 기회 탐색',studio:'ObsiO · 아이디어 추천',outo:'OutO · 제작 도우미',portfolio:'Orbit Log',runs:'에이전트 실행 기록'}[tab];
+  $('#subtitle').textContent = {home:'OMO가 내 목표에 맞는 공고를 찾고, 아이디어를 제출용 초안으로 발전시키는 데 도움을 줘요.',notices:'공고를 분야와 접수 상태별로 찾아보세요.',studio:'공고를 고르고 아이디어를 받아보세요. 마음에 드는 제안은 오토에게 넘길 수 있어요.',outo:'선택한 아이디어의 초안을 수정하고 Orbit Log에 저장합니다.',portfolio:'본인이 맡은 역할과 결과를 기록하고 초안을 검토하세요.',runs:'공고 원문, 판단 이유, 도구 호출과 승인 결과를 확인합니다.'}[tab];
 }
 function deadlinePassed(item) {
   return item.closesTime && Date.now() >= Date.parse(item.closes + 'T' + item.closesTime + ':00+09:00');
@@ -51,6 +54,10 @@ const fullTime = value => new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul'
 function drawAgent() {
   const work = state.activeWork;
   const watching = state.officialSources.filter(source => source.status === 'collecting');
+  const orbit = work ? ({ideas:'obsio',production:'outo',portfolio:'outo'}[work.kind] || 'oppo') : watching.length ? 'oppo' : 'idle';
+  const intro = $('#intro');
+  if (intro.dataset.orbit !== orbit) intro.dataset.orbit = orbit;
+  for (const step of $('.orbit-route').children) step.classList.toggle('is-active',step.classList.contains(orbit));
   const next = state.nextOfficialAt ? '다음 확인 ' + clock(state.nextOfficialAt) + ' KST' : '';
   const headline = work ? (({portfolio:'포트폴리오 작성 중',ideas:'옵시오가 경험 연결 중',production:'오토가 초안 제작 중'}[work.kind] || 'Deep Agents 판단 중'))
     : watching.length ? '오포가 공고 확인 중' : state.officialEnabled ? '오포 자동 감시 중' : '로컬 데모';
@@ -169,7 +176,7 @@ function loadStudio(id = studioChoice.value) {
   studioChoice.innerHTML = state.notices.filter(item => visibleInCatalog(item) || state.projects[item.id] || item.id === id)
     .map(item => option(item.id,item.title)).join('');
   if (id) studioChoice.value = id;
-  $('#studio-brief').value = state.projects[studioChoice.value]?.brief || '';
+  $('#studio-brief').value = startingBrief || state.projects[studioChoice.value]?.brief || '';
   $('#studio-demo').checked = state.projects[studioChoice.value]?.demo || false;
   drawStudio();
 }
@@ -277,12 +284,13 @@ document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
   const {tab, review, historical, decision, activity:activityId, studio, idea} = button.dataset;
-  if (tab || button.dataset.jump) {
-    show(tab || button.dataset.jump);
-    if ((tab || button.dataset.jump) === 'studio') loadStudio();
-    if ((tab || button.dataset.jump) === 'portfolio') drawArchive();
+  const destination = tab || button.dataset.jump;
+  if (destination) {
+    show(destination);
+    if (destination === 'studio' || destination === 'outo') loadStudio();
+    if (destination === 'portfolio') drawArchive();
     window.scrollTo(0,0);
-    if (button.dataset.stage === 'make') $('#production-title').focus();
+    if (destination === 'outo') $('#production-title').focus();
   }
   if (Object.hasOwn(button.dataset,'editProfile')) {
     const settings = $('#profile-settings');
@@ -291,7 +299,11 @@ document.addEventListener('click', event => {
   }
   if (review) send('review',{id:review,historical:historical === 'true'});
   if (studio) { loadStudio(studio); show('studio'); window.scrollTo(0,0); }
-  if (idea) send('production',{id:studioChoice.value,ideaId:idea});
+  if (idea) {
+    show('outo');
+    $('#production-title').focus();
+    send('production',{id:studioChoice.value,ideaId:idea});
+  }
   if (button.id === 'studio-save') send('save-production',{id:studioChoice.value,draftId:state.projects[studioChoice.value].draft.id,text:$('#studio-text').value});
   if (activityId) {
     activity.elements.id.value = activityId;
@@ -318,8 +330,32 @@ $('#sample').addEventListener('click',() => {
   activity.elements.demo.checked = true;
   drawDraft();
 });
-studioChoice.addEventListener('change',()=>loadStudio());
-$('#studio-generate').addEventListener('click',()=>send('ideas',{id:studioChoice.value,brief:$('#studio-brief').value,demo:$('#studio-demo').checked}));
+$('#start-idea').addEventListener('submit', event => {
+  event.preventDefault();
+  const input = $('#start-brief');
+  const brief = input.value.trim();
+  if (!brief) {
+    input.value = '';
+    input.reportValidity();
+    return;
+  }
+  if (!state) {
+    status.textContent = '공고를 불러오는 중이에요. 잠시 후 다시 시도해 주세요.';
+    return;
+  }
+  startingBrief = brief;
+  show('studio');
+  loadStudio();
+  studioChoice.focus();
+});
+studioChoice.addEventListener('change', () => {
+  if (startingBrief) startingBrief = $('#studio-brief').value;
+  loadStudio();
+});
+$('#studio-generate').addEventListener('click', async () => {
+  const saved = await send('ideas',{id:studioChoice.value,brief:$('#studio-brief').value,demo:$('#studio-demo').checked});
+  if (saved) startingBrief = '';
+});
 $('#review-all').addEventListener('click',() => send('review-all',{}));
 $('#recommended-only').addEventListener('change',drawCards);
 profile.addEventListener('submit',event => {

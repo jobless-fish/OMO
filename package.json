@@ -13,6 +13,7 @@
     "zod": "^4"
   },
   "dependencies": {
-    "cheerio": "^1.2.0"
+    "cheerio": "^1.2.0",
+    "three": "^0.187.0"
   }
 }

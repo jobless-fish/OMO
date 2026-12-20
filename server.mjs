@@ -18,7 +18,15 @@ await mkdir(inboxDirectory,{recursive:true});
 const live = Boolean(process.env.OPENAI_API_KEY);
 const catalog = snapshot => [...new Map([...notices,...Object.values(snapshot.inboxNotices || {})].map(item => [item.id,item])).values()];
 const origin = 'http://127.0.0.1:' + (process.env.PORT || 8808);
-const assets = {'/':['index.html','text/html'],'/style.css':['style.css','text/css'],'/app.js':['app.js','text/javascript']};
+const javascript = 'text/javascript';
+const assets = {
+  '/':['index.html','text/html'],
+  '/style.css':['style.css','text/css'],
+  '/app.js':['app.js',javascript],
+  '/orbit-scene.js':['orbit-scene.js',javascript],
+  '/vendor/three.module.js':['../node_modules/three/build/three.module.js',javascript],
+  '/vendor/three.core.js':['../node_modules/three/build/three.core.js',javascript],
+};
 let queue = Promise.resolve();
 
 async function body(request) {
