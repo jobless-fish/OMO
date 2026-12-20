@@ -11,9 +11,9 @@
 .intro[data-view="home"] #agent-live::after { content: none; }
 
 #orbit-briefing { margin-top: 20px; max-width: 34em; word-break: keep-all; overflow-wrap: anywhere; }
-#orbit-briefing span { font-size: 12px; font-weight: 700; color: #d3c6fa; }
-#orbit-briefing p { margin: 4px 0 0; font-size: 14px; color: #e0d9f0; }
-#orbit-briefing p:first-of-type { font-size: 17px; font-weight: 700; line-height: 1.5; color: #fff; }
+#orbit-briefing span { font-size: 12px; font-weight: 700; color: var(--accent, #5a3fc0); }
+#orbit-briefing p { margin: 4px 0 0; font-size: 14px; color: var(--muted, #62626e); }
+#orbit-briefing p:first-of-type { font-size: 17px; font-weight: 700; line-height: 1.5; color: var(--text, #17171c); }
 .intro:not([data-view="home"]) #orbit-briefing { display: none; }
 /* The briefing says the same thing; keep the status for screen readers. */
 .intro[data-view="home"] #orbit-briefing:not([hidden]) ~ #agent-live {

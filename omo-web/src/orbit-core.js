@@ -308,7 +308,7 @@ export class OrbitCore {
     const size = 200;
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
-    const font = `600 ${size}px Inter, "Helvetica Neue", Arial, sans-serif`;
+    const font = `600 ${size}px "Pretendard Variable", Pretendard, sans-serif`;
     ctx.font = font;
     const letters = [...'ORBIT'];
     const widths = letters.map((l) => ctx.measureText(l).width);
@@ -438,6 +438,7 @@ export class OrbitCore {
     this.visibility = new IntersectionObserver(([entry]) => {
       let last;
       this.renderer.setAnimationLoop(entry.isIntersecting ? (now) => {
+        if (last !== undefined && now - last < 15) return;      // a fast monitor gains nothing from more than 60 a second
         const dt = last === undefined ? 0 : Math.min((now - last) / 1000, 0.05);
         last = now;
         this.#update(dt);

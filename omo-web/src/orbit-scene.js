@@ -109,6 +109,11 @@ if (intro && host) {
   style.textContent = css;
   document.head.append(style);
   addBriefing();
+  // ORBIT's name is drawn once, so its typeface has to be there first; a slow one is not waited for.
+  await Promise.race([
+    document.fonts.load('600 200px "Pretendard Variable"', 'ORBIT').catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, 1500)),
+  ]);
   // Without WebGL the page keeps its own text faces and the briefing still works.
   for (const start of [startCore, startSatellites]) {
     try {

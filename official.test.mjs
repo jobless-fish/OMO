@@ -12,6 +12,7 @@ test('AIFactory에서 대회 기간과 참가 접수 기간을 구분하고 누�
 });
 
 import {evaluate} from './agent.mjs';
+import {askedFor} from './jobs.mjs';
 
 test('외부 공고는 활동 근거와 확인 가능한 자격을 요구한다', () => {
   const notice = {
@@ -149,4 +150,71 @@ test('본문에 자격이 없으면 참가 신청서의 참가 대상과 바뀐 
   assert.equal(evaluate(group,trainee,'2026-12-20').status,'hold');
   const conflict = readOfficial(source,{url:'https://aifactory.space/ko/competitions/4'},page('개발에 관심 있는 누구나','12.21'));
   assert.equal(conflict.scheduleConflict,true);
+});
+
+const posting = ({title = '2027년 청년인턴 채용 공고',duties = '정보통신',education = '학력무관',career = '신입',type = '청년인턴(체험형)',eligibility = '만 15세 이상 만 34세 이하인 청년<br/>결격사유가 없는 자'} = {}) =>
+  '<div class="topInfo"><h2>한국예시원</h2><p class="titleH2">' + title + '</p></div><div class="detailTxt"><table><tr><th>표준직무(NCS)</th><td>' + duties + '</td><th>학력정보</th><td>' + education +
+  '</td></tr><tr><th>근무분야</th><td>전산직</td><th>채용구분</th><td>' + career + '</td></tr><tr><th>고용형태</th><td>' + type + '</td></tr><tr><th>근무지</th><td>서울</td></tr><tr><th>채용인원</th><td>1명</td></tr><tr><th>채용기간</th><td>26.12.18 ~ 27.01.04</td></tr></table></div><div id="tab-1"><h4>응시자격</h4><p>' + eligibility + '</p></div>';
+const alio = officialSources.find(item => item.id === 'alio');
+const readPosting = options => readOfficial(alio,{url:'https://job.alio.go.kr/recruitview.do?idx=1'},posting(options));
+
+test('채용 공고의 직무, 학력, 두 자리 연도 접수 기간을 읽는다', () => {
+  const notice = readPosting({duties:'경영.회계.사무,정보통신'});
+  assert.deepEqual([notice.opens,notice.closes],['2026-12-18','2027-01-04']);
+  assert.deepEqual(notice.job.duties,['경영·회계·사무','정보통신']);
+  assert.equal(notice.organization,'한국예시원');
+  assert.ok(notice.skills.includes('개발'));
+  // Both 잡알리오 lists can show one posting, which must stay a single notice.
+  const entry = officialSources.find(item => item.id === 'alio-entry');
+  assert.deepEqual(readOfficial(entry,{url:notice.source},posting({duties:'경영.회계.사무,정보통신'})),notice);
+});
+
+test('채용은 확인되는 조건만 추천하고 나이, 학력, 제한 채용은 보류한다', () => {
+  const profile = {goal:'개발',role:'대학생',hours:6,nationality:'KR',birthYear:2002};
+  const judge = (options,changes) => evaluate(readPosting(options),{...profile,...changes},'2026-12-20');
+  const fit = judge();
+  assert.equal(fit.status,'recommended');
+  assert.ok(fit.confirm.some(item => item.includes('결격사유')));
+  assert.match(judge({}, {birthYear:undefined}).reason,/출생 연도/);
+  assert.equal(judge({}, {birthYear:1985}).status,'hold');
+  assert.equal(judge({education:'대졸(4년)'}).status,'hold');
+  assert.equal(judge({education:'대졸(4년)'}, {role:'대학원생'}).status,'recommended');
+  assert.equal(judge({career:'경력'}).status,'hold');
+  assert.equal(judge({title:'2027년 청년인턴(장애인 제한경쟁) 채용 공고'}).status,'hold');
+  assert.equal(judge({title:'[예시보훈병원] 전산 청년인턴 채용 공고'}).status,'recommended');
+  assert.equal(judge({eligibility:'정보처리기사 자격증 소지자'}).status,'hold');
+  assert.equal(judge({eligibility:'주민등록상 주소지가 부산인 자'}).status,'hold');
+  assert.equal(judge({eligibility:'만 18세 이상 34세 이하, 거주지 제한 없음'}).status,'recommended');
+  assert.equal(judge({eligibility:'첨부 채용공고문 참고'}).status,'hold');
+  assert.equal(judge({duties:'건설,기계,전기.전자,정보통신'}).status,'hold');
+  assert.equal(judge({duties:'보건.의료'}).status,'silent');
+  assert.equal(judge({title:'통신망 구축 일용근로자 모집'}).status,'silent');
+  assert.equal(evaluate(readPosting(),profile,'2027-01-05').status,'closed');
+});
+
+test('채용 목록의 다음 쪽을 이어 읽고 최근에 읽은 공고는 다시 열지 않는다', async () => {
+  const opened = [];
+  const row = id => '<tr><td>1</td><td><a href="/recruitview.do?idx=' + id + '">채용 ' + id + '</a></td><td>2026.12.18</td><td>' + (id === 9 ? '26.12.19' : '27.01.04') + ' D-14</td><td>진행중</td></tr>';
+  const result = await collectOfficial(alio,{
+    now:new Date('2026-12-20T10:00:00+09:00'),isFresh:url => url.endsWith('idx=2'),
+    getHtml:async address => {
+      const url = new URL(address);
+      if (url.pathname === '/recruitview.do') { opened.push(url.searchParams.get('idx')); return posting(); }
+      assert.deepEqual(url.searchParams.getAll('work_type'),['R1060','R1070']);
+      return '<table>' + (url.searchParams.get('pageNo') === '2' ? row(3) : row(1) + row(2) + row(9)) + '</table><a onclick="goPage(1)">1</a><a onclick="goPage(2)">2</a>';
+    },
+    onNotice:() => {},
+  });
+  assert.deepEqual(opened,['1','3']);
+  assert.deepEqual([result.pages,result.collected],[[1,2],3]);
+});
+
+test('채용과 공모 중 무엇을 찾는지는 사용자가 쓴 말로 정한다', () => {
+  assert.deepEqual(askedFor('나한테 맞는 공고 찾아줘'),{kind:'activity'});
+  assert.deepEqual(askedFor('그럼 기획 쪽 인턴은?'),{kind:'job',employment:'intern'});
+  assert.deepEqual(askedFor('나한테 맞는 인턴·채용 찾아줘'),{kind:'job',employment:undefined});
+  assert.deepEqual(askedFor('인턴 말고 정규직 채용도 있어?'),{kind:'job',employment:'regular'});
+  assert.deepEqual(askedFor('채용 말고 공모전 찾아줘'),{kind:'activity'});
+  assert.deepEqual(askedFor('비정규직 채용 공고'),{kind:'job',employment:undefined});
+  assert.equal(askedFor('교육 쪽으로 다시 찾아줘'),undefined);
 });

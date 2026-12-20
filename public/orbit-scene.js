@@ -500,7 +500,7 @@ var OrbitCore = class {
 		const size = 200;
 		const canvas = document.createElement("canvas");
 		const ctx = canvas.getContext("2d");
-		const font = `600 ${size}px Inter, "Helvetica Neue", Arial, sans-serif`;
+		const font = `600 ${size}px "Pretendard Variable", Pretendard, sans-serif`;
 		ctx.font = font;
 		const letters = [..."ORBIT"];
 		const widths = letters.map((l) => ctx.measureText(l).width);
@@ -627,6 +627,7 @@ var OrbitCore = class {
 		this.visibility = new IntersectionObserver(([entry]) => {
 			let last;
 			this.renderer.setAnimationLoop(entry.isIntersecting ? (now) => {
+				if (last !== void 0 && now - last < 15) return;
 				const dt = last === void 0 ? 0 : Math.min((now - last) / 1e3, .05);
 				last = now;
 				this.#update(dt);
@@ -722,6 +723,10 @@ var PageMirror = class {
 				"aria-current"
 			]
 		});
+		this.observer.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ["data-theme"]
+		});
 		soon();
 	}
 	dispose() {
@@ -733,7 +738,7 @@ var PageMirror = class {
 		this.timer ??= setTimeout(() => {
 			this.timer = void 0;
 			if (!document.hidden) this.#paint();
-		}, 140);
+		}, 450);
 	}
 	#paint() {
 		const { ctx, canvas } = this;
@@ -1024,7 +1029,7 @@ var Satellite = class {
             vec2 at = vec2(0.5 - n.x * 0.62, 0.5 + y * 0.96 + n.y * 0.12);
             vec3 page = texture2D(uPage, at, 0.6).rgb;
             // Spread out the near-white or near-black tones so that cards stand apart.
-            page = mix(page * page * page * 0.13, sqrt(page) * 0.21, uPageDark);
+            page = mix(page * page * page * 0.045, sqrt(page) * 0.21, uPageDark);
             vec2 inside = smoothstep(vec2(0.0), vec2(0.05), at)
                         * smoothstep(vec2(0.0), vec2(0.05), 1.0 - at);
             vec2 f = vec2(vObj.x / 0.3, (vObj.y - ${VISOR_Y}) / 0.13);
@@ -1070,8 +1075,8 @@ var Satellites = class {
 		this.environment = studioEnvironment(this.renderer, "#6f707c");
 		this.scene = new THREE.Scene();
 		this.scene.environment = this.environment.texture;
-		this.scene.environmentIntensity = .75;
-		const key = new THREE.DirectionalLight("#ffffff", 1.7);
+		this.scene.environmentIntensity = 1.15;
+		const key = new THREE.DirectionalLight("#ffffff", 2.3);
 		key.position.set(-3, 4, 5);
 		this.scene.add(key);
 		this.camera = new THREE.PerspectiveCamera(18, 1, .1, 30);
@@ -1168,13 +1173,16 @@ var Satellites = class {
 		if (this.last !== void 0 && now - this.last < 31.333333333333336) return;
 		const dt = this.last === void 0 ? 0 : Math.min((now - this.last) / 1e3, .08);
 		this.last = now;
-		for (const member of this.cast) {
+		const working = this.cast.some(({ satellite }) => (satellite.zoom ?? 1) > 1);
+		this.count = (this.count ?? 0) + 1;
+		for (const [index, member] of this.cast.entries()) {
 			member.satellite.update(dt, this.calm.matches);
-			if (member.seen) this.#draw(member);
+			const waits = working && !((member.satellite.zoom ?? 1) > 1);
+			if (member.seen && !(waits && (this.count + index) % 3)) this.#draw(member);
 		}
 	}
 	#draw({ canvas, ctx, satellite }) {
-		const ratio = Math.min(window.devicePixelRatio, 2) * 1.5;
+		const ratio = Math.min(window.devicePixelRatio, 2) * 1.25 * Math.max(satellite.zoom ?? 1, 1);
 		const w = Math.round(canvas.clientWidth * ratio);
 		const h = Math.round(canvas.clientHeight * ratio);
 		if (!w || !h) return;
@@ -1183,7 +1191,13 @@ var Satellites = class {
 			canvas.height = h;
 		}
 		const size = this.renderer.getSize(new THREE.Vector2());
-		if (size.x !== w || size.y !== h) this.renderer.setSize(w, h, false);
+		if (size.x < w || size.y < h) {
+			const room = (satellite.zoom ?? 1) > 1 ? 1 : 2.3;
+			this.renderer.setSize(Math.max(size.x, Math.ceil(w * room)), Math.max(size.y, Math.ceil(h * room)), false);
+		}
+		this.renderer.setViewport(0, 0, w, h);
+		this.renderer.setScissor(0, 0, w, h);
+		this.renderer.setScissorTest(true);
 		const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
 		const half = Math.max(.97, .86 / (w / h));
 		const distance = half / tan + .35;
@@ -1196,7 +1210,8 @@ var Satellites = class {
 		satellite.beforeRender();
 		this.renderer.render(this.scene, this.camera);
 		ctx.clearRect(0, 0, w, h);
-		ctx.drawImage(this.renderer.domElement, 0, 0);
+		const surface = this.renderer.domElement;
+		ctx.drawImage(surface, 0, surface.height - h, w, h, 0, 0, w, h);
 	}
 };
 // src/work-stage.js
@@ -1233,10 +1248,8 @@ function startWorkStage(trio, log) {
 		const middle = box.top + box.height / 2;
 		return middle > view.top && middle < view.bottom ? box : null;
 	}
-	function move(actor, dt) {
+	function move(actor, dt, spot, home) {
 		const { canvas, satellite } = actor;
-		const spot = spotOf(actor.name);
-		const home = actor.slot.getBoundingClientRect();
 		let [tx, ty, size] = [
 			0,
 			0,
@@ -1252,6 +1265,8 @@ function startWorkStage(trio, log) {
 			];
 		}
 		const away = Boolean(spot);
+		satellite.zoom = away || actor.size > 1.02 ? Math.max(size, actor.zoom ?? 1) : 1;
+		actor.zoom = satellite.zoom;
 		if (actor.away !== away) {
 			actor.away = away;
 			actor.slot.parentElement.classList.toggle("is-away", away);
@@ -1299,7 +1314,8 @@ function startWorkStage(trio, log) {
 	function tick(now) {
 		const dt = last === void 0 ? .016 : Math.min((now - last) / 1e3, .5);
 		last = now;
-		frame = actors.map((actor) => move(actor, dt)).some(Boolean) ? requestAnimationFrame(tick) : void 0;
+		const places = actors.map(({ name, slot }) => [spotOf(name), slot.getBoundingClientRect()]);
+		frame = actors.map((actor, i) => move(actor, dt, ...places[i])).some(Boolean) ? requestAnimationFrame(tick) : void 0;
 	}
 	function wake() {
 		if (frame !== void 0) return;
@@ -1318,7 +1334,7 @@ function startWorkStage(trio, log) {
 	}, { passive: true });
 }
 // src/orbit-scene.css?inline
-var orbit_scene_default = "/* ORBIT, at the top of the home screen */\r\n.intro .orbit-visual { display: none; }\r\n.intro[data-view=\"home\"] .orbit-visual {\r\n  display: block; position: relative; flex: 0 0 clamp(250px, 32vw, 400px); height: 236px;\r\n  margin: 0 -14px 0 0; pointer-events: auto;\r\n}\r\n.intro .orbit-visual #orbit-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }\r\n.intro .orbit-visual[data-renderer=\"webgl\"] .orbit-fallback { display: none; }\r\n/* The drawn rings and dots would cross the real ring and the text. */\r\n.intro[data-view=\"home\"]::before, .intro[data-view=\"home\"]::after,\r\n.intro[data-view=\"home\"] #agent-live::after { content: none; }\r\n\r\n#orbit-briefing { margin-top: 20px; max-width: 34em; word-break: keep-all; overflow-wrap: anywhere; }\r\n#orbit-briefing span { font-size: 12px; font-weight: 700; color: #d3c6fa; }\r\n#orbit-briefing p { margin: 4px 0 0; font-size: 14px; color: #e0d9f0; }\r\n#orbit-briefing p:first-of-type { font-size: 17px; font-weight: 700; line-height: 1.5; color: #fff; }\r\n.intro:not([data-view=\"home\"]) #orbit-briefing { display: none; }\r\n/* The briefing says the same thing; keep the status for screen readers. */\r\n.intro[data-view=\"home\"] #orbit-briefing:not([hidden]) ~ #agent-live {\r\n  position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden;\r\n  clip-path: inset(50%);\r\n}\r\n\r\n/* Oppo, Obsio and Outo wait in the dock; the canvas leaves it to work in the conversation. */\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-face {\r\n  display: block; width: 100%; height: 128px; min-height: 0; padding: 0;\r\n  border: 0; border-radius: 0; background: none;\r\n}\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-face canvas { position: relative; z-index: 1; will-change: transform; }\r\n.orbit-route .is-away .orbit-face canvas { pointer-events: none; }\r\n@media (max-width: 690px) {\r\n  .orbit-route[data-renderer=\"webgl\"] .orbit-face { height: 116px; }\r\n}\r\n\r\n@media (max-width: 535px) {\r\n  .intro[data-view=\"home\"] .orbit-visual {\r\n    order: -1; flex: 0 0 240px; width: 100%; height: 240px; margin: -8px 0 -10px;\r\n  }\r\n}\r\n";
+var orbit_scene_default = "/* ORBIT, at the top of the home screen */\r\n.intro .orbit-visual { display: none; }\r\n.intro[data-view=\"home\"] .orbit-visual {\r\n  display: block; position: relative; flex: 0 0 clamp(250px, 32vw, 400px); height: 236px;\r\n  margin: 0 -14px 0 0; pointer-events: auto;\r\n}\r\n.intro .orbit-visual #orbit-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }\r\n.intro .orbit-visual[data-renderer=\"webgl\"] .orbit-fallback { display: none; }\r\n/* The drawn rings and dots would cross the real ring and the text. */\r\n.intro[data-view=\"home\"]::before, .intro[data-view=\"home\"]::after,\r\n.intro[data-view=\"home\"] #agent-live::after { content: none; }\r\n\r\n#orbit-briefing { margin-top: 20px; max-width: 34em; word-break: keep-all; overflow-wrap: anywhere; }\r\n#orbit-briefing span { font-size: 12px; font-weight: 700; color: var(--accent, #5a3fc0); }\r\n#orbit-briefing p { margin: 4px 0 0; font-size: 14px; color: var(--muted, #62626e); }\r\n#orbit-briefing p:first-of-type { font-size: 17px; font-weight: 700; line-height: 1.5; color: var(--text, #17171c); }\r\n.intro:not([data-view=\"home\"]) #orbit-briefing { display: none; }\r\n/* The briefing says the same thing; keep the status for screen readers. */\r\n.intro[data-view=\"home\"] #orbit-briefing:not([hidden]) ~ #agent-live {\r\n  position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden;\r\n  clip-path: inset(50%);\r\n}\r\n\r\n/* Oppo, Obsio and Outo wait in the dock; the canvas leaves it to work in the conversation. */\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-face {\r\n  display: block; width: 100%; height: 128px; min-height: 0; padding: 0;\r\n  border: 0; border-radius: 0; background: none;\r\n}\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-face canvas { position: relative; z-index: 1; will-change: transform; }\r\n.orbit-route .is-away .orbit-face canvas { pointer-events: none; }\r\n@media (max-width: 690px) {\r\n  .orbit-route[data-renderer=\"webgl\"] .orbit-face { height: 116px; }\r\n}\r\n\r\n@media (max-width: 535px) {\r\n  .intro[data-view=\"home\"] .orbit-visual {\r\n    order: -1; flex: 0 0 240px; width: 100%; height: 240px; margin: -8px 0 -10px;\r\n  }\r\n}\r\n";
 // src/orbit-scene.js
 /**
 * One More Orbit - characters for the home screen. Built from omo-web/src.
@@ -1436,6 +1452,7 @@ if (intro && host) {
 	style.textContent = orbit_scene_default;
 	document.head.append(style);
 	addBriefing();
+	await Promise.race([document.fonts.load("600 200px \"Pretendard Variable\"", "ORBIT").catch(() => {}), new Promise((resolve) => setTimeout(resolve, 1500))]);
 	for (const start of [startCore, startSatellites]) try {
 		start();
 	} catch (error) {

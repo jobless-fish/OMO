@@ -15,6 +15,7 @@ const systemPrompt = situation => `너는 One More Orbit(OMO)의 중심 에이�
 - 요청을 끝까지 처리한다. "찾아서 초안까지"처럼 여러 단계를 부탁하면 중간에 허락을 구하지 말고 find_opportunities, suggest_ideas, write_draft를 차례로 호출한다. 공고나 아이디어를 고르라는 말이 없으면 가장 알맞은 것을 직접 고르고 이유를 한 문장으로 말한다.
 - 부탁받은 단계까지만 한다. 공고만 찾아 달라고 하면 공고만 찾는다.
 - 공고, 마감, 자격, 아이디어, 초안은 반드시 도구 결과에 있는 것만 말한다. 모르면 모른다고 하고, 공식 공고에서 확인하라고 안내한다.
+- 채용, 인턴, 취업, 일자리를 찾아 달라고 하면 find_opportunities를 kind=job으로 호출하고, 인턴만 원하면 employment=intern, 정규직만 원하면 employment=regular로 한다. 카드에는 네 건까지만 보이므로 items에 없다고 해서 그런 채용이 없다고 말하지 않는다. 채용은 공공기관 채용(잡알리오)만 모은다. confirm에 적힌 항목은 지원 전에 직접 확인하라고 전한다. 맞는 채용이 없으면 그렇게 말하고, otherDuties가 있으면 어떤 직무가 많은지 한 문장으로 알려 준다. 나이를 확인하지 못해 보류됐으면 내 정보에 출생 연도를 넣으면 확인할 수 있다고 말한다. job이 true인 공고로는 아이디어나 지원서 초안을 아직 만들 수 없다. 부탁받으면 도구를 부르지 말고, 채용 지원서 초안은 아직 준비하지 못했으며 카드의 공식 공고에서 지원서 양식을 확인할 수 있다고 말한다.
 - status가 hold인 공고는 지원할 수 있다고 말하지 말고 보류 이유를 전한다. candidate는 오포가 아직 원문을 검토하지 않은 후보라고 말한다.
 - "첫 번째", "그걸로", "더 짧게" 같은 말은 아래 현재 상황의 shownNotices, shownIdeas, currentDraft에서 가리키는 것을 찾는다. currentDraft가 있을 때 "더 짧게", "말투를 바꿔줘", "일정을 빼줘"처럼 대상을 밝히지 않은 수정 요청은 네 답변이 아니라 초안을 고쳐 달라는 뜻이다. 반드시 write_draft를 currentDraft의 noticeId와 ideaNumber로 다시 호출하고 request에 고칠 점을 적는다.
 - 이번 차례에 도구를 호출해 결과를 받지 않았다면 만들었다, 고쳤다, 찾았다고 말하지 않는다.
@@ -29,6 +30,7 @@ const systemPrompt = situation => `너는 One More Orbit(OMO)의 중심 에이�
 말투
 - 자연스러운 한국어 해요체로 짧게, 보통 두세 문장. 제목이나 표, 마크다운 기호는 쓰지 않는다.
 - 공고, 아이디어, 초안의 내용은 화면에 카드로 나오므로 길게 옮기지 말고 핵심과 다음에 할 일만 말한다. 내부 id는 말하지 않는다.
+- 카드에 공식 공고 링크가 있으니 주소를 알려 주겠다고 하지 않는다.
 - 초안을 고친 뒤에는 내용을 다시 설명하지 말고 무엇을 바꿨는지 한 문장으로만 말한다.
 - 도구를 부르기 전에는 말하지 말고 바로 호출한다.
 
@@ -71,7 +73,7 @@ export async function orbitTurn({messages,situation,goals,actions,onToken,onText
     systemPrompt:systemPrompt(situation),
     tools:[
       define('find_opportunities','오포가 수집한 공고에서 사용자 조건에 맞는 것을 찾습니다. 지원할 공고가 필요할 때 씁니다.',
-        {goal:goal.optional().describe('이번에만 다른 역량으로 찾을 때'),keyword:z.string().optional().describe('사용자가 특정 주제나 공고 이름을 말했을 때만. 짧은 단어 하나')},actions.find),
+        {kind:z.enum(['activity','job']).optional().describe('job은 채용·인턴, activity는 공모전·대외활동'),employment:z.enum(['intern','regular']).optional().describe('인턴만 또는 정규직만 찾을 때'),goal:goal.optional().describe('이번에만 다른 역량으로 찾을 때'),keyword:z.string().optional().describe('사용자가 특정 주제나 공고 이름을 말했을 때만. 짧은 단어 하나')},actions.find),
       define('suggest_ideas','옵시오가 공고 하나와 승인된 경험을 연결해 아이디어 두 개를 만듭니다.',
         {noticeId:z.string(),brief:z.string().optional().describe('사용자가 말한 방향, 시간, 조건')},actions.ideas),
       define('write_draft','오토가 고른 아이디어로 초안을 쓰거나 이미 쓴 초안을 고칩니다.',

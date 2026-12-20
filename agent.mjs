@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import {evaluateJob} from './jobs.mjs';
 
 export const notices = JSON.parse(await readFile(new URL('./data/notices.json', import.meta.url), 'utf8'));
 export const goals = [...new Set(notices.flatMap(item => item.skills))];
@@ -47,6 +48,7 @@ export function evaluate(notice, profile, date, historical = false) {
   const elapsed = notice.closesTime && date === notice.closes && date === today() &&
     Date.now() >= Date.parse(notice.closes + 'T' + notice.closesTime + ':00+09:00');
   if ((!historical && notice.status === 'closed') || date > notice.closes || elapsed) return {status:'closed', reason:'접수가 종료됐습니다.'};
+  if (notice.job) return notice.eligibilityCheck || !notice.closes ? {status:'hold',reason:notice.eligibilityCheck || '접수 기간을 원문에서 확인해야 합니다.'} : evaluateJob(notice,profile,date);
   if (!match) return {status:'silent', reason:'현재 목표와 연결되는 역할이 없습니다.'};
   if (notice.requires && !notice.requires.includes(profile.role)) return {status:'hold', reason:notice.requires.join(' 또는 ') + ' 조건을 프로필에서 확인할 수 없습니다.'};
   if (notice.eligibilityCheck) return {status:'hold', reason:notice.eligibilityCheck};

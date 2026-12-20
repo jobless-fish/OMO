@@ -1,5 +1,6 @@
 import {load} from 'cheerio';
 import {parseNotice} from './inbox.mjs';
+import {goalsForDuties} from './jobs.mjs';
 
 // Check a site's robots.txt and terms before adding it. 경기청년포털 was removed: its robots.txt disallows general bots.
 export const officialSources = [
@@ -7,6 +8,9 @@ export const officialSources = [
   {id:'culture',name:'문화포털 문화지원사업',url:'https://www.culture.go.kr/portal/cltBnf/cltSup/list.do?menuNo=200104'},
   {id:'storyum',name:'스토리움 공모 소식',url:'https://www.storyum.kr/story/progrm/master/listStart.do?menuNo=500004'},
   {id:'incheon',name:'인천시 교육·봉사',url:'https://www.incheon.go.kr/jobs/main/support/volunteer/list.do?vltrFldCdList=%EA%B5%90%EC%9C%A1'},
+  // Both lists point to the same postings, so they share the notice source 'alio'. work_type: youth interns. career: entry level.
+  {id:'alio',kind:'job',name:'잡알리오 청년인턴',url:'https://job.alio.go.kr/recruit.do?work_type=R1060&work_type=R1070&ing=2'},
+  {id:'alio-entry',noticeSource:'alio',kind:'job',name:'잡알리오 신입',url:'https://job.alio.go.kr/recruit.do?career=R2010&career=R2030&ing=2&detail_code=R600020&detail_code=R600001&detail_code=R600004&detail_code=R600008'},
 ];
 
 const compact = value => value.replace(/\s+/g,' ').trim();
@@ -47,6 +51,9 @@ function readHtml(html) {
   return $;
 }
 
+// 잡알리오 writes years with two digits: 26.12.18 ~ 27.01.04
+const fullYears = text => text.replace(/(?<![\d.])(\d{2})\.(\d{1,2})\.(\d{1,2})(?![\d.])/g,'20$1.$2.$3');
+
 function canonical(source,path,params) {
   const url = new URL(path,source.url);
   for (const [key,value] of Object.entries(params)) url.searchParams.set(key,value);
@@ -55,6 +62,7 @@ function canonical(source,path,params) {
 
 function listPageUrl(source,page) {
   if (page === 1) return source.url;
+  if (source.kind === 'job') return canonical(source,source.url,{pageNo:page});
   switch (source.id) {
     case 'culture':
     case 'storyum': return canonical(source,source.url,{pageIndex:page});
@@ -65,6 +73,7 @@ function listPageUrl(source,page) {
 
 function lastVisiblePage(source,$) {
   const matches = [1];
+  if (source.kind === 'job') return Math.max(1,...[...$.html().matchAll(/goPage\((\d+)\)/g)].map(([,page]) => Number(page)));
   for (const element of $('a,button').toArray()) {
     const elementRef = $(element);
     const number = compact(elementRef.text());
@@ -128,6 +137,15 @@ function collectList(source,html) {
       record(canonical(source,'/jobs/main/support/volunteer/view.do',{vltr_sn:id}),{title:compact($(link).text())});
     }
   }
+  if (source.kind === 'job') {
+    for (const link of $('td a[href*="recruitview.do?idx="]')) {
+      const id = new URL($(link).attr('href'),source.url).searchParams.get('idx');
+      const row = $(link).closest('tr');
+      if (!/^\d+$/.test(id || '') || !/진행\s*중/.test(compact(row.text()))) continue;
+      const days = row.find('td').toArray().map(cell => dates(fullYears(compact($(cell).text())))).filter(found => found.length === 1);
+      record('https://job.alio.go.kr/recruitview.do?idx=' + id,{title:compact($(link).text()),listedClose:days[1]?.[0]});
+    }
+  }
   return {entries:[...results.values()],lastPage:lastVisiblePage(source,$)};
 }
 
@@ -160,8 +178,31 @@ function signupEligibility(html) {
   return lines.find(line => /^참가\s*(?:대상|자격)\s*[:：]\s*\S/.test(line))?.slice(0,300) || '';
 }
 
+function readPosting(source,entry,$) {
+  const value = label => compact($('.detailTxt th').filter((_,item) => compact($(item).text()) === label).first().next('td').text());
+  const section = label => $('#tab-1 h4').filter((_,item) => compact($(item).text()) === label).first().next('p').text()
+    .split('\n').map(compact).filter(Boolean).join('\n');
+  const title = compact($('.titleH2').first().text()).slice(0,150);
+  const list = text => text.split(',').map(item => item.trim()).filter(Boolean);
+  const job = {type:value('고용형태'),career:value('채용구분'),education:list(value('학력정보')),duties:list(value('표준직무(NCS)').replace(/\./g,'·')),
+    region:value('근무지'),headcount:value('채용인원')};
+  if (!title || !job.duties.length) throw new Error('채용 공고를 읽지 못했습니다.');
+  const eligibility = section('응시자격');
+  const [start,end] = dates(fullYears(value('채용기간')));
+  const work = '채용 직무 ' + job.duties.join(', ') + (value('근무분야') ? ' · 근무분야 ' + value('근무분야') : '');
+  return parseNotice({
+    title,organization:compact($('.topInfo h2').first().text()).slice(0,150) || source.name,field:job.duties[0].slice(0,60),skills:goalsForDuties(job.duties),job,
+    source:entry.url,officialSource:source.noticeSource || source.id,officialTask:work.slice(0,900),eligibility:eligibility.slice(0,3000) || undefined,
+    summary:[work,section('우대내용') && '우대 ' + compact(section('우대내용')).slice(0,200)].filter(Boolean).join('. '),
+    evidence:[work,eligibility.slice(0,900) || '응시자격 미확인',value('채용기간')].join('\n'),
+    opens:start?.day,closes:end?.day,eligibilityCheck:eligibility.length > 3000 ? '응시자격이 길어 원문에서 확인해야 합니다.' : undefined,
+    action:'공고 원문에서 직무 설명과 지원서 양식 확인하기',
+  });
+}
+
 export function readOfficial(source,entry,html) {
   const $ = readHtml(html);
+  if (source.kind === 'job') return readPosting(source,entry,$);
   let title, organization, summary, eligibility, range, activity, field, conflict, activityText = '';
   if (source.id === 'aifactory') {
     title = compact($('h1').first().text());
@@ -256,7 +297,7 @@ const expired = (item,now) => {
   return item.day < day || (item.time && now >= new Date(item.day + 'T' + item.time + ':00+09:00'));
 };
 
-export async function collectOfficial(source, {getHtml=fetchHtml,onNotice,onError,resumePage=2,now,pageBudget=3}) {
+export async function collectOfficial(source, {getHtml=fetchHtml,onNotice,onError,resumePage=2,now,pageBudget=3,isFresh}) {
   const pages = [];
   const seen = new Set();
   let found = 0;
@@ -272,6 +313,7 @@ export async function collectOfficial(source, {getHtml=fetchHtml,onNotice,onErro
       const closes = registrationDates(entry.period || '')[1] || entry.listedClose;
       if (expired(closes,now)) continue;
       found++;
+      if (isFresh?.(entry.url)) { collected++; continue; }
       try {
         const notice = readOfficial(source,entry,await getHtml(entry.url));
         if (expired({day:notice.closes,time:notice.closesTime},now)) continue;

@@ -35,16 +35,16 @@ export function folioMarkdown(folio) {
 const css = `
 @page{size:A4;margin:18mm 16mm}
 *{box-sizing:border-box}
-body{margin:0;background:#fff;color:#17171c;font:16px/1.7 Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:#fff;color:#17171c;letter-spacing:.012em;font:16px/1.7 "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 main{max-width:920px;margin:0 auto;padding:clamp(28px,6vw,72px) clamp(20px,5vw,56px)}
 p,h1,h2,h3,ul,dl,dd{margin:0;padding:0}
 ul{list-style:none}
 header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 24px;margin-bottom:clamp(36px,7vw,76px);font-size:15px}
 header strong{font-weight:700}
-h1{max-width:17em;font-size:clamp(28px,5vw,46px);font-weight:700;line-height:1.32;letter-spacing:-.035em;text-wrap:balance}
+h1{max-width:17em;font-size:clamp(28px,5vw,46px);font-weight:700;line-height:1.32;letter-spacing:-.012em;text-wrap:balance}
 .intro p{max-width:38em;margin-top:22px;color:#4b4b55}
 h2{margin:clamp(44px,7vw,76px) 0 0;padding-bottom:12px;border-bottom:1px solid #17171c;font-size:15px;font-weight:700}
-h3{font-size:22px;font-weight:700;line-height:1.4;letter-spacing:-.02em}
+h3{font-size:22px;font-weight:700;line-height:1.4;letter-spacing:0}
 article{padding:30px 0;border-bottom:1px solid #dcdce2;break-inside:avoid}
 article .summary{margin-top:8px;color:#4b4b55}
 dl{display:grid;gap:14px}
@@ -73,9 +73,10 @@ dt{font-size:13px;font-weight:700;color:#6a6a76}
 @media print{main{max-width:none;padding:0}h2{margin-top:34px;break-after:avoid}.list section:not(.intro){margin-top:34px}header{margin-bottom:34px}}
 `;
 
-export function folioPage(folio,style = folio.style) {
+// fonts: style rules for the typeface, or nothing to link the app's own copy.
+export function folioPage(folio,style = folio.style,fonts) {
   const look = folioStyles.includes(style) ? style : 'statement';
-  return '<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escape((folio.name ? folio.name + ' ' : '') + '포트폴리오') + '</title><style>' + css + '</style></head><body class="' + look + '"><main>' +
+  return '<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escape((folio.name ? folio.name + ' ' : '') + '포트폴리오') + '</title>' + (fonts === undefined ? '<link rel="stylesheet" href="/fonts/pretendard.css">' : '') + '<style>' + (fonts || '') + css + '</style></head><body class="' + look + '"><main>' +
     (folio.name || folio.contact ? '<header><strong>' + escape(folio.name) + '</strong><span>' + escape(folio.contact) + '</span></header>' : '') +
     '<section class="intro"><h1>' + escape(folio.headline) + '</h1><p>' + escape(folio.intro) + '</p></section>' +
     '<section><h2>활동</h2>' + folio.projects.map(project => '<article><div><h3>' + escape(project.title) + '</h3><p class="summary">' + escape(project.summary) + '</p></div><dl>' +

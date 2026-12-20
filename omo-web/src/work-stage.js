@@ -25,10 +25,8 @@ export function startWorkStage(trio, log) {
     return middle > view.top && middle < view.bottom ? box : null;
   }
 
-  function move(actor, dt) {
+  function move(actor, dt, spot, home) {
     const { canvas, satellite } = actor;
-    const spot = spotOf(actor.name);
-    const home = actor.slot.getBoundingClientRect();
     let [tx, ty, size] = [0, 0, 1];
     if (spot && home.height) {
       const [sx, sy] = centre(spot);
@@ -36,6 +34,8 @@ export function startWorkStage(trio, log) {
       [tx, ty, size] = [sx - hx, sy - hy, spot.height / home.height];
     }
     const away = Boolean(spot);
+    satellite.zoom = away || actor.size > 1.02 ? Math.max(size, actor.zoom ?? 1) : 1;
+    actor.zoom = satellite.zoom;
     if (actor.away !== away) {
       actor.away = away;
       actor.slot.parentElement.classList.toggle('is-away', away);
@@ -76,7 +76,9 @@ export function startWorkStage(trio, log) {
   function tick(now) {
     const dt = last === undefined ? 0.016 : Math.min((now - last) / 1000, 0.5);
     last = now;
-    const moving = actors.map((actor) => move(actor, dt)).some(Boolean);
+    // Measure everything first, then move: mixing the two makes the browser lay the page out again each time.
+    const places = actors.map(({ name, slot }) => [spotOf(name), slot.getBoundingClientRect()]);
+    const moving = actors.map((actor, i) => move(actor, dt, ...places[i])).some(Boolean);
     frame = moving ? requestAnimationFrame(tick) : undefined;
   }
   function wake() {

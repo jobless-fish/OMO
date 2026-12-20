@@ -211,7 +211,7 @@ class Satellite {
             vec2 at = vec2(0.5 - n.x * 0.62, 0.5 + y * 0.96 + n.y * 0.12);
             vec3 page = texture2D(uPage, at, 0.6).rgb;
             // Spread out the near-white or near-black tones so that cards stand apart.
-            page = mix(page * page * page * 0.13, sqrt(page) * 0.21, uPageDark);
+            page = mix(page * page * page * 0.045, sqrt(page) * 0.21, uPageDark);
             vec2 inside = smoothstep(vec2(0.0), vec2(0.05), at)
                         * smoothstep(vec2(0.0), vec2(0.05), 1.0 - at);
             vec2 f = vec2(vObj.x / 0.3, (vObj.y - ${VISOR_Y}) / 0.13);
@@ -256,8 +256,8 @@ export class Satellites {
     this.environment = studioEnvironment(this.renderer, '#6f707c');
     this.scene = new THREE.Scene();
     this.scene.environment = this.environment.texture;
-    this.scene.environmentIntensity = 0.75;
-    const key = new THREE.DirectionalLight('#ffffff', 1.7);
+    this.scene.environmentIntensity = 1.15;
+    const key = new THREE.DirectionalLight('#ffffff', 2.3);
     key.position.set(-3, 4, 5);
     this.scene.add(key);
     this.camera = new THREE.PerspectiveCamera(18, 1, 0.1, 30);
@@ -356,14 +356,19 @@ export class Satellites {
     if (this.last !== undefined && now - this.last < FRAME_MS - 2) return;
     const dt = this.last === undefined ? 0 : Math.min((now - this.last) / 1000, 0.08);
     this.last = now;
-    for (const member of this.cast) {
+    // While one is at work the two that wait need fewer pictures.
+    const working = this.cast.some(({ satellite }) => (satellite.zoom ?? 1) > 1);
+    this.count = (this.count ?? 0) + 1;
+    for (const [index, member] of this.cast.entries()) {
       member.satellite.update(dt, this.calm.matches);
-      if (member.seen) this.#draw(member);
+      const waits = working && !((member.satellite.zoom ?? 1) > 1);
+      if (member.seen && !(waits && (this.count + index) % 3)) this.#draw(member);
     }
   }
 
   #draw({ canvas, ctx, satellite }) {
-    const ratio = Math.min(window.devicePixelRatio, 2) * 1.5;   // stays sharp when shown larger at work
+    // Sharp at the size it is shown: `zoom` is how much larger it stands at work.
+    const ratio = Math.min(window.devicePixelRatio, 2) * 1.25 * Math.max(satellite.zoom ?? 1, 1);
     const w = Math.round(canvas.clientWidth * ratio);
     const h = Math.round(canvas.clientHeight * ratio);
     if (!w || !h) return;
@@ -371,8 +376,15 @@ export class Satellites {
       canvas.width = w;
       canvas.height = h;
     }
+    // One drawing surface for all three, as large as the largest: resizing it every frame would stall the page.
     const size = this.renderer.getSize(new THREE.Vector2());
-    if (size.x !== w || size.y !== h) this.renderer.setSize(w, h, false);
+    if (size.x < w || size.y < h) {
+      const room = (satellite.zoom ?? 1) > 1 ? 1 : 2.3;      // space for standing larger at work, taken before it is needed
+      this.renderer.setSize(Math.max(size.x, Math.ceil(w * room)), Math.max(size.y, Math.ceil(h * room)), false);
+    }
+    this.renderer.setViewport(0, 0, w, h);
+    this.renderer.setScissor(0, 0, w, h);
+    this.renderer.setScissorTest(true);
 
     // Full figure: from just under the feet to the top of the highest hop, and the ring's width.
     const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
@@ -388,6 +400,7 @@ export class Satellites {
     satellite.beforeRender();
     this.renderer.render(this.scene, this.camera);
     ctx.clearRect(0, 0, w, h);
-    ctx.drawImage(this.renderer.domElement, 0, 0);
+    const surface = this.renderer.domElement;
+    ctx.drawImage(surface, 0, surface.height - h, w, h, 0, 0, w, h);
   }
 }

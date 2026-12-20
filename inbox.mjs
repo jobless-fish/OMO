@@ -19,6 +19,14 @@ export function sourceKey(value) {
   return url.href;
 }
 
+function readJob(job) {
+  const text = (value,limit) => typeof value === 'string' ? value.trim().slice(0,limit) : '';
+  const list = value => Array.isArray(value) ? value.map(item => text(item,40)).filter(Boolean).slice(0,25) : [];
+  const result = {type:text(job.type,80),career:text(job.career,40),education:list(job.education),duties:list(job.duties),region:text(job.region,120),headcount:text(job.headcount,40)};
+  if (!result.type || !result.career || !result.education.length || !result.duties.length) throw new Error('채용 조건을 확인해 주세요.');
+  return result;
+}
+
 export function parseNotice(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('파일에는 공고 객체 하나를 넣어 주세요.');
   function read(name, limit, required = true) {
@@ -58,17 +66,26 @@ export function parseNotice(value) {
   if (requires?.some(role => !roles.includes(role))) throw new Error('requires에 지원하는 프로필 상태를 입력하세요.');
   return {
     title:read('title',150), organization:read('organization',150), field:read('field',60),
-    skills:readList('skills',true), source, evidence:read('evidence',1500),
+    skills:value.job && !value.skills?.length ? [] : readList('skills',true), source, evidence:read('evidence',1500),
     summary:read('summary',2000), action:read('action',250), opens, closes, closesTime, requires,
     eligibilityCheck:read('eligibilityCheck',400,false),
-    officialSource:read('officialSource',60,false), eligibility:read('eligibility',900,false), officialTask:read('officialTask',900,false),
+    officialSource:read('officialSource',60,false), eligibility:read('eligibility',value.job ? 3000 : 900,false), officialTask:read('officialTask',900,false),
     activitySchedule:read('activitySchedule',300,false) ?? (value.officialSource ? null : undefined),
     ...(value.scheduleConflict === true && {scheduleConflict:true}),
     ...(value.status === 'closed' && {status:'closed'}),
+    ...(value.job && {job:readJob(value.job)}),
   };
 }
 
 export const revisionKey = notice => digest(JSON.stringify({...parseNotice(notice),source:sourceKey(notice.source)}));
+
+// What a reader of the notice would want to know has changed. A value that merely went missing is left to the review.
+export function noticeChanges(before,after) {
+  const deadline = notice => [notice.closes,notice.closesTime].filter(Boolean).join(' ');
+  const plain = text => (text || '').replace(/\s+/g,' ').trim();
+  return [['마감',deadline(before),deadline(after)],['접수 시작',before.opens,after.opens],['지원 자격',before.eligibility,after.eligibility],['활동 일정',before.activitySchedule,after.activitySchedule]]
+    .map(([field,from,to]) => ({field,from:plain(from),to:plain(to)})).filter(({from,to}) => from && to && from !== to);
+}
 
 export async function scanInbox(directory, receive) {
   const entries = await readdir(directory,{withFileTypes:true});
@@ -94,6 +111,7 @@ export async function scanInbox(directory, receive) {
       delete notice.eligibility;
       delete notice.officialTask;
       delete notice.activitySchedule;
+      delete notice.job;
       return notice;
     });
   }

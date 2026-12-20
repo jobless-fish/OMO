@@ -26,6 +26,7 @@ export class PageMirror {
       subtree: true, childList: true, characterData: true,
       attributes: true, attributeFilter: ['hidden', 'class', 'open', 'aria-current'],
     });
+    this.observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     soon();
   }
 
@@ -39,7 +40,7 @@ export class PageMirror {
     this.timer ??= setTimeout(() => {
       this.timer = undefined;
       if (!document.hidden) this.#paint();
-    }, 140);
+    }, 450);   // a faint reflection may lag; the conversation may not
   }
 
   #paint() {

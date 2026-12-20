@@ -6,7 +6,8 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import {notices, goals, today, evaluate, portfolio, productionPreview, useDeepAgent, officialPolicyVersion, experienceSection} from './agent.mjs';
 import {notTyped, orbitTurn} from './chat.mjs';
 import {folioMarkdown, folioPage, folioStyles, inventedNumbers, recordSections} from './folio.mjs';
-import {digest, revisionKey, scanInbox, sourceKey} from './inbox.mjs';
+import {digest, noticeChanges, revisionKey, scanInbox, sourceKey} from './inbox.mjs';
+import {askedFor, hasEmployment, shortRegion} from './jobs.mjs';
 import {collectOfficial, officialSources, refreshOfficialNotice} from './official.mjs';
 
 const directory = resolve(process.env.EXPERIENCE_DATA_DIR || '.next-experience');
@@ -37,6 +38,20 @@ const assets = {
   '/vendor/three.module.js':['../node_modules/three/build/three.module.js',javascript],
   '/vendor/three.core.js':['../node_modules/three/build/three.core.js',javascript],
 };
+const fontFolder = new URL('./public/fonts/',import.meta.url);
+// A downloaded page has no server behind it, so it carries just the pieces of the typeface its text needs.
+async function fontsFor(html) {
+  const points = [...new Set(html)].map(character => character.codePointAt(0));
+  const faces = (await readFile(new URL('pretendard.css',fontFolder),'utf8')).match(/@font-face\s*\{[^}]*\}/g) || [];
+  const needed = faces.filter(face => (face.match(/unicode-range:([^;]+)/)?.[1] || '').split(',').some(range => {
+    const [from,to = from] = range.trim().slice(2).split('-').map(value => parseInt(value,16));
+    return points.some(point => point >= from && point <= to);
+  }));
+  return (await Promise.all(needed.map(async face => {
+    const name = face.match(/PretendardVariable\.subset\.\d+\.woff2/)[0];
+    return face.replace(/url\([^)]*\)/,'url(data:font/woff2;base64,' + (await readFile(new URL(name,fontFolder))).toString('base64') + ')');
+  }))).join('\n');
+}
 let queue = Promise.resolve();
 
 async function body(request) {
@@ -51,7 +66,7 @@ let activeWork = null;
 // Set while a chat message is being answered, so model work started by it shows up in the conversation.
 const chatTurn = new AsyncLocalStorage();
 async function runModel(kind,notice,context) {
-  activeWork = {kind,title:notice.title,startedAt:new Date().toISOString()};
+  const work = activeWork = {kind,title:notice.title,startedAt:new Date().toISOString()};
   const step = chatTurn.getStore()?.step(kind,notice.title);
   try {
     const result = await useDeepAgent(kind,notice,context);
@@ -60,7 +75,7 @@ async function runModel(kind,notice,context) {
   } catch (error) {
     step?.('error');
     throw error;
-  } finally { activeWork = null; }
+  } finally { if (activeWork === work) activeWork = null; }
 }
 
 const log = (next, entry) => {
@@ -111,6 +126,37 @@ async function reviewNotice(next, notice, historicalRequested, date, batchId, fi
   return run;
 }
 
+async function makeIdeas(next,notice,input) {
+  next.projects ??= {};
+  const saved = next.projects[notice.id];
+  const currentCard = next.cards[notice.id];
+  if (live && (!currentCard?.delegation || JSON.stringify(currentCard.profile) !== JSON.stringify(next.profile))) {
+    await reviewNotice(next,notice,notice.id === 'festival',today());
+  }
+  const checked = next.cards[notice.id];
+  const previousRun = next.runs.find(run=>run.id === checked?.runId);
+  const context = {profile:next.profile,...orbitContext(next),brief:clean(input.brief,700),
+    opportunity:checked && {status:checked.status,reason:checked.reason,action:checked.action,evidence:previousRun?.evidenceQuote,runId:previousRun?.id}};
+  const result = live ? await runModel('ideas',notice,context) : productionPreview('ideas',notice,context);
+  const ideas = result.ideas.map(idea=>({id:randomUUID(),...idea}));
+  const handoff = log(next,{kind:'ideas',notice:notice.id,status:'created',source:notice.source,parentRunId:previousRun?.id,experienceIds:[...context.experiences,...context.unfinishedDrafts].map(item=>item.id),calls:result.calls,delegation:result.delegation,mode:live?'deepagents':'local',output:ideas,usage:result.usage});
+  next.projects[notice.id] = {ideas,brief:context.brief,ideaRunId:handoff.id,opportunityRunId:previousRun?.id,demo:input.demo === true,draft:saved?.draft};
+}
+
+async function makeDraft(next,notice,input) {
+  const saved = next.projects?.[notice.id];
+  const idea = saved?.ideas.find(item=>item.id === input.ideaId);
+  if (!idea) throw new Error('최신 아이디어 중 하나를 선택해 주세요.');
+  const past = orbitLog(next).find(item=>item.id === idea.experience?.id && item.kind === 'portfolio' && !item.demo);
+  const request = clean(input.request,500);
+  const current = request && saved.draft?.idea.id === idea.id ? saved.draft.text.replace(past ? experienceSection(past) : '','') : '';
+  const context = {profile:next.profile,idea,brief:saved.brief,ideaRunId:saved.ideaRunId,...(request && {request}),...(current && {currentDraft:current})};
+  const result = live ? await runModel('production',notice,context) : productionPreview('production',notice,context);
+  const text = clean((past ? experienceSection(past) : '') + result.text,12000);
+  const handoff = log(next,{kind:'production',notice:notice.id,status:'created',source:notice.source,parentRunId:saved.ideaRunId,ideaId:idea.id,experienceId:past?.id,calls:result.calls,delegation:result.delegation,mode:live?'deepagents':'local',output:text,usage:result.usage});
+  saved.draft = {id:randomUUID(),idea,title:idea.title,text,saved:false,demo:Boolean(saved.demo),runId:handoff.id,ideaRunId:saved.ideaRunId};
+}
+
 async function persist(next) {
   await writeFile(filename + '.tmp', JSON.stringify(next,null,2));
   // On Windows another program, such as a virus scanner, can hold the file for a moment.
@@ -156,6 +202,17 @@ async function reviewFile(file, fingerprint, readNotice, trigger = 'inbox', sour
     return persist(next);
   }
   const item = {id:known?.id || 'inbox-' + digest(source).slice(0,24),...incoming};
+  if (item.job) {
+    // Rules alone judge job postings, and view() applies them to the current profile each time.
+    next.inboxNotices[item.id] = item;
+    next.inboxRevisions[revision] = true;
+    log(next,{kind:'review',trigger,file,sourcePage,notice:item.id,context:{profile:next.profile,date:today()},...evaluate(item,next.profile,today()),source:item.source,evidence:item.evidence,calls:[],mode:'rules'});
+    return persist(next);
+  }
+  const earlier = next.inboxNotices[item.id];
+  const changes = earlier ? noticeChanges(earlier,item) : [];
+  const revised = Boolean(earlier) && revisionKey(earlier) !== revisionKey(item);
+  const wasRecommended = next.cards[item.id]?.status === 'recommended' && sameProfile(next.cards[item.id].profile,next.profile);
   try { await reviewNotice(next,item,false,today(),undefined,file,trigger,sourcePage); }
   catch (error) {
     entry.attempts = (previous?.fingerprint === fingerprint ? previous.attempts || 0 : 0) + 1;
@@ -167,7 +224,100 @@ async function reviewFile(file, fingerprint, readNotice, trigger = 'inbox', sour
   next.inboxNotices[item.id] = item;
   if (known) next.inboxRevisions[revisionKey(known)] = true;
   next.inboxRevisions[revision] = true;
+  if (changes.length || (revised && wasRecommended && next.cards[item.id].status !== 'recommended')) tellChange(next,item,changes,wasRecommended);
   return persist(next);
+}
+
+// ---- Getting things ready before being asked ----
+// ORBIT speaks first only in a conversation of its own, so whatever the user is in the middle of is left alone.
+function speakFirst(next,entry,parts) {
+  const at = new Date().toISOString();
+  const id = randomUUID();
+  next.conversations = {...next.conversations,[id]:[{id:randomUUID(),role:'orbit',at,title:(entry.kind === 'changed' ? '공고 변경 · ' : '먼저 준비한 초안 · ') + entry.title,parts:parts.map(part => ({id:randomUUID(),...part}))}]};
+  next.ahead = [...(next.ahead || []),{id,at,status:'new',...entry}];
+}
+const noticeCard = (notice,{status,reason,action,confirm}) => ({type:'notices',items:[{id:notice.id,title:notice.title,organization:notice.organization,opens:notice.opens,closes:notice.closes,closesTime:notice.closesTime,source:notice.source,status:status === 'recommended' ? status : 'hold',reason,action,confirm}]});
+
+// Only a notice the user already has something to do with is worth interrupting for.
+function tellChange(next,notice,changes,wasRecommended) {
+  const told = (next.ahead || []).filter(entry => entry.notice === notice.id);
+  const project = next.projects?.[notice.id];
+  if (told.some(entry => entry.status === 'dismissed') || !(project || told.length || wasRecommended)) return;
+  const card = next.cards[notice.id];
+  const still = card.status === 'recommended';
+  const short = value => value.length > 160 ? value.slice(0,160) + '…' : value;
+  const summary = changes.map(({field,from,to}) => field + (field === '지원 자격' ? ' 문구가 바뀌었어요' : ' ' + from + ' → ' + to)).join(' · ') || '내용이 바뀌어 이제 추천하지 않아요. ' + card.reason;
+  log(next,{kind:'ahead',trigger:'ahead',notice:notice.id,status:'changed',reason:summary,changes,source:notice.source,parentRunId:card.runId});
+  speakFirst(next,{kind:'changed',notice:notice.id,title:notice.title,summary,changes},[
+    {type:'text',text:'「' + notice.title + '」 공고가 바뀌었어요.' + changes.map(({field,from,to}) => '\n· ' + field + ': ' + short(from) + ' → ' + short(to)).join('')},
+    {type:'text',text:(still ? '다시 확인해 보니 지금 내 정보로는 여전히 맞는 공고예요.' : '다시 확인해 보니 이제 추천하기 어려워요. ' + card.reason) +
+      (project?.draft ? ' 준비해 둔 초안은 그대로 있어요. 바뀐 내용과 맞는지 확인해 주세요.' : '')},
+    noticeCard(notice,card)]);
+}
+
+const preparedPerDay = 2;
+const prepareTries = new Map();
+const koreanDay = at => new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date(at));
+const wantsPreparing = (snapshot,notice) => {
+  const card = snapshot.cards[notice.id];
+  return !notice.job && card?.automatic && !card.historical && card.status === 'recommended' && sameProfile(card.profile,snapshot.profile) &&
+    (!notice.officialSource || card.officialPolicy === officialPolicyVersion) && !snapshot.projects?.[notice.id] &&
+    !(snapshot.ahead || []).some(entry => entry.notice === notice.id) && evaluate(notice,snapshot.profile,today()).status === 'recommended';
+};
+let preparing = false;
+async function prepareNext() {
+  if (preparing || answering || collecting || !state.profileReady || state.prepareAhead === false) return;
+  if ((state.ahead || []).filter(entry => entry.kind === 'prepared' && koreanDay(entry.at) === today()).length >= preparedPerDay) return;
+  const notice = catalog(state).filter(item => wantsPreparing(state,item) && (prepareTries.get(item.id) || 0) < 2)
+    .sort((a,b) => a.closes.localeCompare(b.closes))[0];
+  if (!notice) return;
+  preparing = true;
+  prepareTries.set(notice.id,(prepareTries.get(notice.id) || 0) + 1);
+  try {
+    // The model works on a copy outside the queue, so the user can keep using the app meanwhile.
+    const work = structuredClone(state);
+    const begun = work.runs.length;
+    await makeIdeas(work,notice,{});
+    const project = work.projects[notice.id];
+    const idea = project.ideas.find(item => item.experience) || project.ideas[0];
+    await makeDraft(work,notice,{ideaId:idea.id});
+    await enqueue(async () => {
+      const next = structuredClone(state);
+      const current = catalog(next).find(item => item.id === notice.id);
+      if (next.prepareAhead === false || !current || revisionKey(current) !== revisionKey(notice) || !wantsPreparing(next,current)) return;
+      next.runs.push(...work.runs.slice(begun).map(run => ({...run,trigger:'ahead'})));
+      (next.projects ??= {})[notice.id] = project;
+      const {draft} = project;
+      const card = next.cards[notice.id];
+      log(next,{kind:'ahead',trigger:'ahead',notice:notice.id,status:'prepared',reason:'추천에서 초안까지 먼저 준비하고 승인을 기다립니다.',source:notice.source,parentRunId:draft.runId,draftId:draft.id});
+      speakFirst(next,{kind:'prepared',notice:notice.id,title:notice.title,summary:draft.title,draftId:draft.id},[
+        {type:'text',text:'지금 내 정보에 맞는 공고가 있어서 초안까지 먼저 준비해 뒀어요. 아직 저장하거나 제출한 것은 없어요.'},
+        noticeCard(notice,card),
+        {type:'step',kind:'ideas',title:notice.title,status:'done'},
+        {type:'ideas',notice:notice.id,title:notice.title,ideas:project.ideas},
+        {type:'step',kind:'production',title:notice.title,status:'done'},
+        {type:'draft',status:'pending',notice:notice.id,draftId:draft.id,title:draft.title,text:draft.text},
+        {type:'text',text:'두 아이디어 가운데 ' + (idea.experience ? '내 활동 기록과 이어지는 ' : '') + '「' + idea.title + '」로 썼어요. 마음에 들면 저장하고, 다른 아이디어나 고칠 점이 있으면 말해 주세요.'}]);
+      await persist(next);
+    });
+  } catch (error) {
+    console.error('Prepare ahead:',error.code || error.name);
+  } finally { preparing = false; }
+}
+setInterval(prepareNext,1500).unref();
+
+async function dismissAhead(id) {
+  const next = structuredClone(state);
+  const entry = next.ahead?.find(item => item.id === id && item.status !== 'dismissed');
+  if (!entry) throw new Error('이미 처리한 알림이에요.');
+  entry.status = 'dismissed';
+  const messages = next.conversations?.[id];
+  // Once the user has answered in it, it is their conversation and stays.
+  if (messages?.length === 1) delete next.conversations[id];
+  const draft = next.projects?.[entry.notice]?.draft;
+  if (entry.kind === 'prepared' && draft?.id === entry.draftId && !draft.saved) delete next.projects[entry.notice];
+  log(next,{kind:'ahead',notice:entry.notice,status:'rejected',reason:'사용자가 관심 없다고 했습니다. 이 공고는 다시 준비하거나 알리지 않습니다.',draftId:entry.draftId});
+  await persist(next);
 }
 
 function enqueue(operation) {
@@ -191,12 +341,15 @@ void inspectInbox();
 const officialEnabled = live && process.env.EXPERIENCE_OFFICIAL_SYNC !== '0';
 const officialState = Object.fromEntries(officialSources.map(({id,name,url}) => [id,{name,url,status:'waiting'}]));
 let collecting = false;
+// A job posting rarely changes once it is up, so its page is read again only after six hours.
+const postingsRead = new Map();
 let syncRequested = false;
 async function reviewOfficialNotice(notice,page) {
   const file = 'official-' + notice.officialSource + '-' + digest(sourceKey(notice.source)).slice(0,24);
   const phase = evaluate(notice,state.profile,today()).status;
-  const key = digest(JSON.stringify([revisionKey(notice),state.profile,phase,officialPolicyVersion]));
+  const key = notice.job ? revisionKey(notice) : digest(JSON.stringify([revisionKey(notice),state.profile,phase,officialPolicyVersion]));
   await reviewFile(file,key,() => notice,'official',page);
+  if (notice.job) postingsRead.set(notice.source,Date.now());
 }
 
 async function reviewSavedCandidates(profile) {
@@ -207,7 +360,7 @@ async function reviewSavedCandidates(profile) {
   }
   const date = today();
   const candidates = Object.values(state.inboxNotices || {}).filter(notice =>
-    sourceIds.has(notice.officialSource) && latestPages.has(notice.id) && evaluate(notice,profile,date).status === 'recommended');
+    !notice.job && sourceIds.has(notice.officialSource) && latestPages.has(notice.id) && evaluate(notice,profile,date).status === 'recommended');
   for (const notice of candidates) {
     await enqueue(async () => {
       if (JSON.stringify(state.profile) !== JSON.stringify(profile)) return;
@@ -235,6 +388,7 @@ async function syncOfficial() {
       try {
         const totals = await collectOfficial(source,{
           resumePage:state.officialPages?.[source.id], now:new Date(),
+          ...(source.kind === 'job' && {isFresh:url => Date.now() - (postingsRead.get(url) || 0) < 6 * 3600000}),
           onNotice:(notice,page) => enqueue(() => reviewOfficialNotice(notice,page)),
           onError:(_url,error) => {errors++; console.error('Official notice:',source.id,error.code || error.name);},
         });
@@ -273,6 +427,7 @@ async function mutate(path, input) {
   const next = structuredClone(state);
   const notice = catalog(next).find(item => item.id === input.id);
   const recorded = activities(next).find(item => item.id === input.id);
+  if (notice?.job) throw new Error('채용 공고는 공식 공고에서 바로 지원해 주세요. 아이디어와 지원서 초안은 아직 준비하지 못했어요.');
   if (path === '/api/profile') {
     const hours = Number(input.hours);
     if (!availableGoals(next).includes(input.goal) || !['대학생','대학원생','교육생','직장인','기타'].includes(input.role) || !Number.isFinite(hours) || hours < 1 || hours > 168) throw new Error('프로필을 확인해 주세요.');
@@ -284,39 +439,20 @@ async function mutate(path, input) {
     if (major !== undefined && !['STEM','OTHER'].includes(major)) throw new Error('전공 계열 선택을 확인해 주세요.');
     next.profile = {goal:input.goal, role:input.role, hours, ...(birthYear && {birthYear}), ...(nationality && {nationality}), ...(major && {major})};
     next.profileReady = true;
+    if (input.prepareAhead !== undefined) next.prepareAhead = input.prepareAhead === true;
   } else if (path === '/api/review' && notice) {
     await reviewNotice(next, notice, input.historical === true, today());
   } else if (path === '/api/review-all') {
     const batchId = randomUUID();
     const date = today();
-    for (const item of catalog(next)) await reviewNotice(next, item, false, date, batchId);
+    for (const item of catalog(next).filter(item => !item.job)) await reviewNotice(next, item, false, date, batchId);
   } else if (notice && ['/api/ideas','/api/production','/api/save-production'].includes(path)) {
     next.projects ??= {};
     const saved = next.projects[notice.id];
     if (path === '/api/ideas') {
-      const currentCard = next.cards[notice.id];
-      if (live && (!currentCard?.delegation || JSON.stringify(currentCard.profile) !== JSON.stringify(next.profile))) {
-        await reviewNotice(next,notice,notice.id === 'festival',today());
-      }
-      const checked = next.cards[notice.id];
-      const previousRun = next.runs.find(run=>run.id === checked?.runId);
-      const context = {profile:next.profile,...orbitContext(next),brief:clean(input.brief,700),
-        opportunity:checked && {status:checked.status,reason:checked.reason,action:checked.action,evidence:previousRun?.evidenceQuote,runId:previousRun?.id}};
-      const result = live ? await runModel('ideas',notice,context) : productionPreview('ideas',notice,context);
-      const ideas = result.ideas.map(idea=>({id:randomUUID(),...idea}));
-      const handoff = log(next,{kind:'ideas',notice:notice.id,status:'created',source:notice.source,parentRunId:previousRun?.id,experienceIds:[...context.experiences,...context.unfinishedDrafts].map(item=>item.id),calls:result.calls,delegation:result.delegation,mode:live?'deepagents':'local',output:ideas,usage:result.usage});
-      next.projects[notice.id] = {ideas,brief:context.brief,ideaRunId:handoff.id,opportunityRunId:previousRun?.id,demo:input.demo === true,draft:saved?.draft};
+      await makeIdeas(next,notice,input);
     } else if (path === '/api/production') {
-      const idea = saved?.ideas.find(item=>item.id === input.ideaId);
-      if (!idea) throw new Error('최신 아이디어 중 하나를 선택해 주세요.');
-      const past = orbitLog(next).find(item=>item.id === idea.experience?.id && item.kind === 'portfolio' && !item.demo);
-      const request = clean(input.request,500);
-      const current = request && saved.draft?.idea.id === idea.id ? saved.draft.text.replace(past ? experienceSection(past) : '','') : '';
-      const context = {profile:next.profile,idea,brief:saved.brief,ideaRunId:saved.ideaRunId,...(request && {request}),...(current && {currentDraft:current})};
-      const result = live ? await runModel('production',notice,context) : productionPreview('production',notice,context);
-      const text = clean((past ? experienceSection(past) : '') + result.text,12000);
-      const handoff = log(next,{kind:'production',notice:notice.id,status:'created',source:notice.source,parentRunId:saved.ideaRunId,ideaId:idea.id,experienceId:past?.id,calls:result.calls,delegation:result.delegation,mode:live?'deepagents':'local',output:text,usage:result.usage});
-      saved.draft = {id:randomUUID(),idea,title:idea.title,text,saved:false,demo:Boolean(saved.demo),runId:handoff.id,ideaRunId:saved.ideaRunId};
+      await makeDraft(next,notice,input);
     } else {
       const content = clean(input.text,12000);
       if (!content || !saved?.draft || input.draftId !== saved.draft.id) throw new Error('현재 제작 초안을 다시 열어 주세요.');
@@ -369,33 +505,40 @@ const realRecords = snapshot => orbitLog(snapshot).filter(item => item.kind === 
 const findFolio = id => state.archive?.[id]?.folio || cardsOf('folio').find(card => card.folio.id === id)?.folio;
 const sameProfile = (a,b) => [...new Set([...Object.keys(a || {}),...Object.keys(b)])].every(key => a?.[key] === b[key]);
 
-function findOpportunities({goal,keyword}) {
+const jobFacts = ({type,region,education,duties}) => ({type,region:shortRegion(region),education:education.join(', '),duties:duties.join(', ')});
+
+function findOpportunities({goal,keyword,kind = 'activity',employment}) {
   const wanted = {...state.profile,...(goal && {goal})};
   const date = today();
   const word = clean(keyword,40).toLowerCase();
-  const all = catalog(state);
+  const all = catalog(state).filter(item => kind === 'job' ? item.job && hasEmployment(item.job,employment) : !item.job);
   const found = [];
+  const others = {};
   let closed = 0;
   for (const item of all) {
     const rule = evaluate(item,wanted,date);
     if (rule.status === 'closed') { closed++; continue; }
-    if (word && ![item.title,item.organization,item.summary,item.field].join(' ').toLowerCase().includes(word)) continue;
+    if (word && ![item.title,item.organization,item.summary,item.field,item.job?.region].join(' ').toLowerCase().includes(word)) continue;
     const card = state.cards[item.id];
     const checked = card && !card.historical && sameProfile(card.profile,wanted) && (!item.officialSource || card.officialPolicy === officialPolicyVersion) ? card : undefined;
     let {status,reason,action,confirm} = checked || rule;
     if (status === 'silent') {
+      for (const duty of item.job?.duties || []) others[duty] = (others[duty] || 0) + 1;
       if (!word) continue;
       status = 'hold';
     }
-    if (status === 'recommended' && item.officialSource && !checked) [status,reason,action] = ['candidate','기본 조건은 맞지만 오포가 원문을 아직 검토하지 않았어요.'];
-    found.push({id:item.id,title:item.title,organization:item.organization,opens:item.opens,closes:item.closes,closesTime:item.closesTime,source:item.source,status,reason,action,confirm});
+    if (status === 'recommended' && item.officialSource && !item.job && !checked) [status,reason,action] = ['candidate','기본 조건은 맞지만 오포가 원문을 아직 검토하지 않았어요.'];
+    found.push({id:item.id,title:item.title,organization:item.organization,opens:item.opens,closes:item.closes,closesTime:item.closesTime,source:item.source,status,reason,action,confirm,...(item.job && {job:jobFacts(item.job)})});
   }
+  // Among held postings, one the user can settle by adding a birth year comes first and a restricted one last.
   const order = {recommended:0,candidate:1,hold:2};
-  found.sort((a,b) => order[a.status] - order[b.status] || (a.closes || '9').localeCompare(b.closes || '9'));
+  const settle = item => !item.job || item.status !== 'hold' ? 0 : /출생 연도/.test(item.reason) ? -1 : /제한 채용/.test(item.reason) ? 1 : 0;
+  found.sort((a,b) => order[a.status] - order[b.status] || settle(a) - settle(b) || /인턴/.test(b.job?.type) - /인턴/.test(a.job?.type) || (a.closes || '9').localeCompare(b.closes || '9'));
   const fitting = found.filter(item => item.status !== 'hold');
   // Held notices are shown only when nothing better was found or the user asked for one by name.
   const items = (fitting.length && !word ? fitting : found).slice(0,4);
-  return {goal:wanted.goal,total:all.length,fitting:fitting.length,held:found.length - fitting.length,closed,items};
+  return {goal:wanted.goal,total:all.length,fitting:fitting.length,held:found.length - fitting.length,closed,items,
+    ...(kind === 'job' && !fitting.length && {otherDuties:Object.fromEntries(Object.entries(others).sort((a,b) => b[1] - a[1]).slice(0,4))})};
 }
 
 function chatTools(turn) {
@@ -404,6 +547,7 @@ function chatTools(turn) {
     if (!notice) throw new Error('그 공고를 찾을 수 없습니다. find_opportunities 결과의 id를 쓰세요.');
     const rule = evaluate(notice,state.profile,today());
     if (rule.status === 'closed') throw new Error('접수가 끝난 공고입니다.');
+    if (notice.job) throw new Error('채용 공고의 지원서 초안은 아직 만들 수 없습니다. 공식 공고에서 직접 지원하도록 안내하세요.');
     return notice;
   };
   const change = (path,input) => enqueue(() => {
@@ -411,11 +555,13 @@ function chatTools(turn) {
     return mutate(path,input);
   });
   return {
-    async find(input) {
+    async find(requested) {
+      const input = {...requested,...turn.asked};
       if (!state.profileReady) throw new Error('아직 내 정보가 없습니다. 키우고 싶은 역량, 현재 상태, 일주일에 쓸 수 있는 시간을 먼저 물어보세요.');
-      const step = turn.step('find',input.keyword || input.goal || state.profile.goal);
+      const job = input.kind === 'job';
+      const step = turn.step(job ? 'jobs' : 'find',input.keyword || input.goal || state.profile.goal);
       const result = findOpportunities(input);
-      step('done','공고 ' + result.total + '건 확인 · 맞는 공고 ' + result.fitting + '건 · 보류 ' + result.held + '건 · 마감 ' + result.closed + '건');
+      step('done',(job ? '채용 ' : '공고 ') + result.total + (job ? '건 확인 · 맞는 채용 ' : '건 확인 · 맞는 공고 ') + result.fitting + '건 · 보류 ' + result.held + '건 · 마감 ' + result.closed + '건');
       if (result.items.length) turn.card({type:'notices',items:result.items});
       return result;
     },
@@ -479,9 +625,21 @@ function chatTools(turn) {
   };
 }
 
+// Every conversation is kept until the user deletes it. The open one is state.chat; the others wait in state.conversations.
+const titleOf = messages => (messages[0]?.title || messages.find(message => message.role === 'user')?.text || '새 대화').replace(/\s+/g,' ').slice(0,60);
+function putAway(next) {
+  if (next.chat?.length) (next.conversations ??= {})[next.chatId || randomUUID()] = next.chat;
+  next.chat = [];
+  delete next.chatId;
+}
+const conversations = snapshot => [...(snapshot.chat?.length ? [[snapshot.chatId || 'current',snapshot.chat]] : []),...Object.entries(snapshot.conversations || {})]
+  .map(([id,messages],index) => ({id,title:titleOf(messages),at:messages.at(-1).at,open:index === 0 && messages === snapshot.chat,fresh:Boolean(snapshot.ahead?.some(entry => entry.id === id && entry.status === 'new'))}))
+  .sort((a,b) => (b.at || '').localeCompare(a.at || ''));
+
 async function saveMessage(message,run) {
   const next = structuredClone(state);
-  next.chat = [...(next.chat || []),message].slice(-60);
+  next.chatId ??= randomUUID();
+  next.chat = [...(next.chat || []),message];
   if (run) log(next,run);
   await persist(next);
 }
@@ -505,6 +663,7 @@ async function answer(text,write,signal) {
   };
   const turn = {
     signal,
+    asked:askedFor(text),
     step(kind,title) {
       const index = put({type:'step',kind,title,status:'running'});
       return (status,detail) => {
@@ -531,7 +690,7 @@ async function answer(text,write,signal) {
       const folio = cardsOf('folio').at(-1)?.folio;
       const situation = {
         profileReady:state.profileReady,...(state.profileReady && {profile:state.profile}),
-        shownNotices:(cardsOf('notices').at(-1)?.items || []).map(({id,title,closes,status,reason},index) => ({number:index + 1,id,title,closes,status,reason})),
+        shownNotices:(cardsOf('notices').at(-1)?.items || []).map(({id,title,closes,status,reason,job},index) => ({number:index + 1,id,title,closes,status,reason,...(job && {job:true})})),
         ...(project && {shownIdeas:{noticeId:ideas.notice,notice:ideas.title,ideas:project.ideas.map(({title,pitch},index) => ({number:index + 1,title,pitch}))}}),
         ...(current && {currentDraft:{noticeId:draft.notice,ideaNumber:project && ideas.notice === draft.notice ? project.ideas.findIndex(idea => idea.id === current.idea.id) + 1 || undefined : undefined,title:current.title,saved:current.saved,excerpt:current.text.slice(0,900)}}),
         approvedExperiences:realRecords(state).map(({id,title,text}) => ({id,title,excerpt:text.slice(0,430)})),
@@ -560,6 +719,7 @@ async function decideCard({cardId,decision}) {
   if (card.type === 'activity') await mutate('/api/decision',{id:card.activity,decision,draftId:card.draftId,text:card.text});
   else if (approved && card.type === 'draft') {
     const draft = state.projects?.[card.notice]?.draft;
+    if (!draft) throw new Error('이 초안은 관심 없음으로 정리했어요.');
     await mutate('/api/save-production',{id:card.notice,draftId:card.draftId,text:draft?.id === card.draftId ? draft.text : ''});
   } else if (approved && card.type === 'profile') await mutate('/api/profile',card.profile);
   const next = structuredClone(state);
@@ -569,12 +729,15 @@ async function decideCard({cardId,decision}) {
     next.archive[folio.id] = {id:folio.id,title:(folio.name ? folio.name + ' ' : '') + '포트폴리오',kind:'folio',text:folioMarkdown(folio),demo:false,at:new Date().toISOString(),folio};
     log(next,{kind:'folio-save',title:next.archive[folio.id].title,status:'saved',archiveId:folio.id,experienceIds:folio.projects.map(project => project.id)});
   }
+  if (!approved && card.type === 'draft') log(next,{kind:'production-save',notice:card.notice,status:'rejected',draftId:card.draftId,reason:'사용자가 초안을 저장하지 않기로 했습니다.'});
   next.chat.flatMap(message => message.parts || []).find(part => part.id === cardId).status = approved ? 'approved' : 'rejected';
   await persist(next);
 }
 
 const availableGoals = snapshot => [...new Set([...goals,...catalog(snapshot).flatMap(item=>item.skills)])];
-const view = () => ({profile:state.profile,profileReady:state.profileReady,cards:Object.fromEntries(Object.entries(state.cards).filter(([id,card]) => !state.inboxNotices?.[id]?.officialSource || card.officialPolicy === officialPolicyVersion)),runs:state.runs,drafts:state.drafts,projects:state.projects || {},archive:orbitLog(state),activities:Object.values(state.activities || {}),notices:catalog(state),goals:availableGoals(state),inboxDirectory,officialEnabled,officialSources:Object.values(officialState),activeWork,chat:state.chat || [],answering,nextOfficialAt:state.profileReady ? nextOfficialAt : null,live,date:today()});
+const postingCards = () => Object.fromEntries(catalog(state).filter(item => item.job).map(item =>
+  [item.id,{...evaluate(item,state.profile,today()),goal:state.profile.goal,profile:state.profile,automatic:true}]));
+const view = () => ({prepareAhead:state.prepareAhead !== false,ahead:(state.ahead || []).filter(entry => entry.status === 'new'),profile:state.profile,profileReady:state.profileReady,cards:Object.fromEntries(Object.entries(state.cards).filter(([id,card]) => !state.inboxNotices?.[id]?.officialSource || card.officialPolicy === officialPolicyVersion).concat(Object.entries(postingCards()))),runs:state.runs,drafts:state.drafts,projects:state.projects || {},archive:orbitLog(state),activities:Object.values(state.activities || {}),notices:catalog(state),goals:availableGoals(state),inboxDirectory,officialEnabled,officialSources:Object.values(officialState),activeWork,chat:state.chat || [],conversations:conversations(state),answering,nextOfficialAt:state.profileReady ? nextOfficialAt : null,live,date:today()});
 const json = (response,status,value) => {
   response.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
   response.end(JSON.stringify(value));
@@ -586,6 +749,12 @@ createServer(async (request,response) => {
       const [name,type] = assets[path];
       const content = await readFile(new URL('./public/' + name, import.meta.url));
       response.writeHead(200,{'Content-Type':type + '; charset=utf-8','X-Content-Type-Options':'nosniff'});
+      return response.end(content);
+    }
+    const font = request.method === 'GET' && path.match(/^\/fonts\/(pretendard\.css|PretendardVariable\.subset\.\d{1,2}\.woff2)$/)?.[1];
+    if (font) {
+      const content = await readFile(new URL(font,fontFolder));
+      response.writeHead(200,{'Content-Type':font.endsWith('.css') ? 'text/css; charset=utf-8' : 'font/woff2','Cache-Control':'max-age=86400','X-Content-Type-Options':'nosniff'});
       return response.end(content);
     }
     if (request.method === 'GET' && path === '/api/state') return json(response,200,view());
@@ -601,9 +770,10 @@ createServer(async (request,response) => {
       const folio = findFolio(path.slice(7));
       if (!folio) return json(response,404,{error:'포트폴리오를 찾을 수 없습니다.'});
       const query = new URL(request.url,origin).searchParams;
-      response.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'",
+      response.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'self'",
         ...(query.has('download') && {'Content-Disposition':'attachment; filename="portfolio.html"'})});
-      return response.end(folioPage(folio,query.get('style') || undefined));
+      const style = query.get('style') || undefined;
+      return response.end(folioPage(folio,style,query.has('download') ? await fontsFor(folioPage(folio,style,'')) : undefined));
     }
     if (request.method === 'GET' && path.startsWith('/export/')) {
       const notice = activities(state).find(item => path === '/export/' + item.id);
@@ -638,7 +808,31 @@ createServer(async (request,response) => {
       }
       if (path === '/api/chat-reset') {
         if (answering) return json(response,409,{error:'답변이 끝난 뒤 새 대화를 시작해 주세요.'});
-        await enqueue(() => persist({...structuredClone(state),chat:[]}));
+        await enqueue(() => { const next = structuredClone(state); putAway(next); return persist(next); });
+        return json(response,200,view());
+      }
+      if (path === '/api/chat-open' || path === '/api/chat-delete') {
+        if (answering) return json(response,409,{error:'답변이 끝난 뒤 다시 눌러 주세요.'});
+        await enqueue(() => {
+          const next = structuredClone(state);
+          const open = next.chat?.length && input.id === (next.chatId || 'current');
+          if (!open && !Object.hasOwn(next.conversations || {},input.id)) throw new Error('대화를 찾을 수 없습니다.');
+          if (path === '/api/chat-delete') {
+            if (open) { next.chat = []; delete next.chatId; }
+            else delete next.conversations[input.id];
+          } else if (!open) {
+            const messages = next.conversations[input.id];
+            putAway(next);
+            delete next.conversations[input.id];
+            Object.assign(next,{chat:messages,chatId:input.id});
+          }
+          for (const entry of next.ahead || []) if (entry.id === input.id && entry.status === 'new') entry.status = 'seen';
+          return persist(next);
+        });
+        return json(response,200,view());
+      }
+      if (path === '/api/ahead-dismiss') {
+        await enqueue(() => dismissAhead(input.id));
         return json(response,200,view());
       }
       if (path === '/api/folio-style') {

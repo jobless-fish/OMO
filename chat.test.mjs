@@ -27,6 +27,7 @@ async function withServer({saved,env},use) {
     await Promise.race([once(server.stdout,'data'),exited.then(() => {throw new Error('서버 시작 실패');})]);
     await use({
       post,
+      drop:(name,notice) => writeFile(join(directory,'inbox',name),JSON.stringify(notice)),
       page:path => fetch(origin + path),
       state:async () => (await fetch(origin + '/api/state')).json(),
       talk:async text => {
@@ -71,6 +72,14 @@ async function withModel(script,use) {
     await new Promise(resolve => model.close(resolve));
   }
 }
+const until = async (state,done) => {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const current = await state();
+    if (done(current)) return current;
+    await new Promise(resolve => setTimeout(resolve,100));
+  }
+  assert.fail('기다린 결과가 나오지 않았습니다.');
+};
 const installed = await import('langchain').then(() => true,() => false);
 const skip = installed ? false : '선택 의존성을 설치하면 실행됩니다.';
 
@@ -87,7 +96,19 @@ test('키가 없으면 대화에서 공고 찾기만 하고 기록을 남긴다'
   assert.ok(reply.parts.some(part => part.type === 'text' && /로컬 데모/.test(part.text)));
   assert.equal(state.runs.at(-1).kind,'chat');
   assert.equal((await post('chat',{text:'  '})).status,400);
-  assert.deepEqual((await (await post('chat-reset',{})).json()).chat,[]);
+
+  const opened = (await (await post('chat-reset',{})).json());
+  assert.deepEqual(opened.chat,[]);
+  assert.deepEqual(opened.conversations.map(item => [item.title,item.open]),[['공고 찾아줘',false]]);
+  const second = (await talk('두 번째 대화')).state;
+  assert.deepEqual(second.conversations.map(item => item.title),['두 번째 대화','공고 찾아줘']);
+  const first = second.conversations[1].id;
+  const back = await (await post('chat-open',{id:first})).json();
+  assert.equal(back.chat[0].text,'공고 찾아줘');
+  assert.deepEqual(back.conversations.map(item => item.open),[false,true]);
+  assert.equal((await talk('이어서 말하기')).state.chat.length,4);
+  assert.equal((await post('chat-open',{id:'constructor'})).status,400);
+  assert.deepEqual((await (await post('chat-delete',{id:first})).json()).conversations.map(item => item.title),['두 번째 대화']);
 }));
 
 test('ORBIT이 도구를 골라 공고를 찾고, 내 정보는 승인해야 바뀐다',{skip},() => withModel([
@@ -163,5 +184,60 @@ test('포트폴리오는 승인한 기록만 옮기고, 저장해야 자료실�
   const html = await (await page('/folio/' + item.id)).text();
   assert.match(html,/<body class="case">/);
   assert.match(html,/교내 &lt;해커톤&gt;/);
+  const download = await (await page('/folio/' + item.id + '?download=1')).text();
+  assert.match(download,/url\(data:font\/woff2;base64,/);
+  assert.doesNotMatch(download,/\/fonts\//);
+  assert.equal((await page('/fonts/pretendard.css')).status,200);
+  assert.equal((await page('/fonts/..%2fapp.js')).status,404);
   assert.equal((await page('/folio/none')).status,404);
 })));
+
+const incoming = {title:'생활 수필 공모',organization:'테스트 기관',field:'문학',skills:['글쓰기'],source:'https://example.org/essay?id=1',evidence:'자유 수필 작성',
+  summary:'수필을 작성합니다.',action:'첫 문단 쓰기',opens:'2026-01-01',closes:'2099-12-20'};
+
+test('추천 공고는 초안까지 먼저 준비하고, 바뀐 점만 알리며, 저장은 승인해야 한다',() => withServer({saved:ready},async ({post,state,drop}) => {
+  await drop('a.json',incoming);
+  const first = await until(state,current => current.ahead.length);
+  const [entry] = first.ahead;
+  assert.equal(entry.kind,'prepared');
+  assert.equal(first.chat.length,0);
+  assert.equal(first.projects[entry.notice].draft.saved,false);
+  assert.equal(first.archive.length,0);
+  assert.deepEqual(first.runs.slice(-3).map(run => [run.kind,run.status,run.trigger]),[['ideas','created','ahead'],['production','created','ahead'],['ahead','prepared','ahead']]);
+  assert.ok(first.conversations.find(item => item.id === entry.id).fresh);
+
+  const open = await (await post('chat-open',{id:entry.id})).json();
+  assert.equal(open.ahead.length,0);
+  const card = open.chat[0].parts.find(part => part.type === 'draft');
+  const saved = await (await post('chat-decision',{cardId:card.id,decision:'approve'})).json();
+  assert.equal(saved.archive.length,1);
+
+  // The same notice under another address tag is silent; a new deadline is not.
+  await drop('b.json',{...incoming,source:incoming.source + '&utm_source=mail'});
+  const copied = await until(state,current => current.runs.some(run => run.file === 'b.json'));
+  assert.equal(copied.ahead.length,0);
+  await drop('c.json',{...incoming,closes:'2099-12-10'});
+  const changed = await until(state,current => current.ahead.length);
+  assert.deepEqual([changed.ahead[0].kind,changed.ahead[0].summary],['changed','마감 2099-12-20 → 2099-12-10']);
+  assert.equal(changed.runs.filter(run => run.kind === 'production').length,1);
+
+  // After "관심 없음" the notice is never brought up again.
+  const dismissed = await (await post('ahead-dismiss',{id:changed.ahead[0].id})).json();
+  assert.equal(dismissed.runs.at(-1).status,'rejected');
+  await drop('d.json',{...incoming,closes:'2099-12-05'});
+  const quiet = await until(state,current => current.runs.some(run => run.file === 'd.json'));
+  assert.equal(quiet.ahead.length,0);
+  assert.equal((await post('ahead-dismiss',{id:'없음'})).status,400);
+}));
+
+test('먼저 준비한 초안은 하루 두 건까지이고 끄면 준비하지 않는다',() => withServer({saved:ready},async ({post,state,drop}) => {
+  for (const id of [1,2,3]) await drop(id + '.json',{...incoming,title:'공모 ' + id,source:'https://example.org/limit?id=' + id,closes:'2099-12-1' + id});
+  const two = await until(state,current => current.ahead.length === 2 && current.runs.some(run => run.file === '3.json'));
+  // The wait covers two more turns of the timer that starts this work.
+  await new Promise(resolve => setTimeout(resolve,3200));
+  assert.equal((await state()).ahead.length,2);
+  const dropped = await (await post('ahead-dismiss',{id:two.ahead[0].id})).json();
+  assert.equal(dropped.projects[two.ahead[0].notice],undefined);
+  const off = await (await post('profile',{goal:'글쓰기',role:'기타',hours:5,prepareAhead:false})).json();
+  assert.equal(off.prepareAhead,false);
+}));
