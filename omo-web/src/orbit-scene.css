@@ -1,8 +1,8 @@
 /* ORBIT, at the top of the home screen */
 .intro .orbit-visual { display: none; }
 .intro[data-view="home"] .orbit-visual {
-  display: block; position: relative; flex: 0 0 clamp(250px, 32vw, 400px); height: 320px;
-  margin: -18px -14px -18px 0; pointer-events: auto;
+  display: block; position: relative; flex: 0 0 clamp(250px, 32vw, 400px); height: 236px;
+  margin: 0 -14px 0 0; pointer-events: auto;
 }
 .intro .orbit-visual #orbit-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .intro .orbit-visual[data-renderer="webgl"] .orbit-fallback { display: none; }
@@ -21,28 +21,17 @@
   clip-path: inset(50%);
 }
 
-/* Oppo, Obsio and Outo */
-.orbit-route[data-renderer="webgl"] .orbit-step {
-  padding: 0; gap: 0; overflow: hidden; align-items: stretch;
-}
-.orbit-route[data-renderer="webgl"] .orbit-step .orbit-face {
-  display: block; flex: 0 0 170px; width: 170px; height: 166px; min-height: 0; padding: 0;
+/* Oppo, Obsio and Outo wait in the dock; the canvas leaves it to work in the conversation. */
+.orbit-route[data-renderer="webgl"] .orbit-face {
+  display: block; width: 100%; height: 128px; min-height: 0; padding: 0;
   border: 0; border-radius: 0; background: none;
 }
-.orbit-route[data-renderer="webgl"] .orbit-step > span + span {
-  align-content: center; padding: 12px 14px 12px 4px; text-align: left; word-break: keep-all;
+.orbit-route[data-renderer="webgl"] .orbit-face canvas { position: relative; z-index: 1; will-change: transform; }
+.orbit-route .is-away .orbit-face canvas { pointer-events: none; }
+@media (max-width: 690px) {
+  .orbit-route[data-renderer="webgl"] .orbit-face { height: 116px; }
 }
-.orbit-route[data-renderer="webgl"] .orbit-step strong { font-size: 15px; }
-.orbit-route[data-renderer="webgl"] .orbit-step small { font-size: 12px; }
-.orbit-route .orbit-step.is-active { border-color: var(--phase); box-shadow: 0 0 0 1px var(--phase); }
 
-@media (max-width: 1180px) and (min-width: 536px) {
-  .orbit-route[data-renderer="webgl"] .orbit-step { flex-direction: column; }
-  .orbit-route[data-renderer="webgl"] .orbit-step .orbit-face { flex: 0 0 150px; width: 100%;
-    -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent);
-  }
-  .orbit-route[data-renderer="webgl"] .orbit-step > span + span { padding: 0 12px 14px; text-align: center; }
-}
 @media (max-width: 535px) {
   .intro[data-view="home"] .orbit-visual {
     order: -1; flex: 0 0 240px; width: 100%; height: 240px; margin: -8px 0 -10px;

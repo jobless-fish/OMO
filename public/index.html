@@ -2,17 +2,23 @@
 <html lang="ko">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>One More Orbit (OMO)</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script><script type="module" src="/orbit-scene.js"></script></head>
 <body>
-<aside class="sidebar">
-  <a href="/" class="brand"><span class="brand-mark" aria-hidden="true">OMO</span><strong>One More Orbit</strong></a>
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-top">
+    <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="side-menu" aria-label="메뉴 펼치기" title="메뉴 펼치기"><i aria-hidden="true"></i></button>
+    <a href="/" class="brand"><span class="brand-mark" aria-hidden="true">OMO</span><strong>One More Orbit</strong></a>
+  </div>
+  <div id="side-menu">
   <nav aria-label="주 메뉴">
-    <button data-tab="home"><span aria-hidden="true">◈</span> 에이전트 홈</button>
-    <button data-tab="notices"><span aria-hidden="true">⌕</span> 공고 찾기 <small>오포</small></button>
-    <button data-tab="studio"><span aria-hidden="true">✦</span> 아이디어 내기 <small>옵시오</small></button>
-    <button data-tab="outo"><span aria-hidden="true">◇</span> 초안 만들기 <small>오토</small></button>
-    <button data-tab="portfolio"><span aria-hidden="true">▤</span> 포트폴리오 <small>Orbit Log</small></button>
-    <button data-tab="runs"><span aria-hidden="true">◷</span> 실행 기록</button>
-    <button data-tab="profile"><span aria-hidden="true">◎</span> 내 정보 <small>수정</small></button>
+    <button data-tab="home" title="에이전트 홈"><span aria-hidden="true">◈</span><strong class="nav-label">에이전트 홈</strong></button>
+    <button data-tab="notices" title="공고 찾기"><span aria-hidden="true">⌕</span><strong class="nav-label">공고 찾기</strong><small>오포</small></button>
+    <button data-tab="studio" title="아이디어 내기"><span aria-hidden="true">✦</span><strong class="nav-label">아이디어 내기</strong><small>옵시오</small></button>
+    <button data-tab="outo" title="초안 만들기"><span aria-hidden="true">◇</span><strong class="nav-label">초안 만들기</strong><small>오토</small></button>
+    <button data-tab="runs" title="실행 기록"><span aria-hidden="true">◷</span><strong class="nav-label">실행 기록</strong></button>
+    <button data-tab="profile" title="내 정보"><span aria-hidden="true">◎</span><strong class="nav-label">내 정보</strong><small>수정</small></button>
+    <button data-tab="portfolio" title="자료실"><span aria-hidden="true">▤</span><strong class="nav-label">자료실</strong><small id="library-count"></small></button>
   </nav>
+  <div id="side-library" role="group" aria-label="최근 자료"></div>
+  </div>
   <div class="sidebar-mode"><span class="status-dot" aria-hidden="true"></span><span id="mode"></span></div>
 </aside>
 <main>
@@ -56,54 +62,38 @@
 </section>
 <section id="home">
   <section id="setup-reminder" class="panel" hidden><p><strong>아직 내 정보가 없어요.</strong> 입력하면 오포가 맞는 공고를 찾기 시작해요.</p><button type="button" class="primary" data-edit-profile>내 정보 입력하기</button></section>
-  <section class="start-panel" aria-labelledby="start-title">
-    <h2 id="start-title">OMO와 무엇을 해볼까요?</h2>
-    <form id="start-idea" class="start-composer">
-      <label for="start-brief">만들고 싶은 아이디어가 있다면 적어보세요</label>
-      <textarea id="start-brief" required maxlength="700" rows="2" placeholder="예: 지역 축제에서 아이들과 함께할 프로그램을 기획하고 싶어요."></textarea>
-      <div class="start-footer">
-        <p>다음 화면에서 공고를 고르면, 옵시오가 이 방향으로 아이디어를 제안해요.</p>
-        <button type="submit" class="primary">아이디어 작업 시작 <span aria-hidden="true">↗</span></button>
-      </div>
-    </form>
-    <div class="start-actions" aria-label="바로 시작">
-      <button type="button" data-edit-profile>내 역량과 시간 설정</button>
-      <button type="button" data-jump="notices">지원할 공고 찾아보기</button>
-      <button type="button" data-jump="portfolio">이미 한 활동 기록하기</button>
-    </div>
-  </section>
-  <nav class="orbit-route" aria-label="세 가지 궤도">
-    <button type="button" class="orbit-step oppo" data-jump="notices"><span class="orbit-face" aria-hidden="true">OMO ⚡</span><span><strong>OppO · 오포</strong><small>공식 공고 수집</small></span></button>
-    <button type="button" class="orbit-step obsio" data-jump="studio"><span class="orbit-face" aria-hidden="true">O_O 🔮</span><span><strong>ObsiO · 옵시오</strong><small>경험 기반 아이디어</small></span></button>
-    <button type="button" class="orbit-step outo" data-jump="outo"><span class="orbit-face" aria-hidden="true">^M^ 🛠</span><span><strong>OutO · 오토</strong><small>제작과 기록</small></span></button>
+  <div class="orbit-workspace">
+  <nav class="orbit-route" aria-label="대기 중인 세 에이전트">
+    <button type="button" class="orbit-step oppo" data-jump="notices"><span class="orbit-face" aria-hidden="true">OMO ⚡</span><span class="dock-name"><strong>오포</strong><small>공고 찾기</small><em></em></span></button>
+    <button type="button" class="orbit-step obsio" data-jump="studio"><span class="orbit-face" aria-hidden="true">O_O 🔮</span><span class="dock-name"><strong>옵시오</strong><small>아이디어</small><em></em></span></button>
+    <button type="button" class="orbit-step outo" data-jump="outo"><span class="orbit-face" aria-hidden="true">^M^ 🛠</span><span class="dock-name"><strong>오토</strong><small>초안과 기록</small><em></em></span></button>
   </nav>
-  <div class="home-layout">
-    <div class="home-primary">
-      <section class="panel inbox" aria-labelledby="inbox-title">
-        <div class="panel-heading"><h2 id="inbox-title"><span class="persona oppo">OppO</span> 자동 추천</h2><span id="recommendation-count" class="count"></span></div>
-        <div id="auto-recommendations"></div>
-      </section>
-      <section class="panel recent-panel" aria-labelledby="recent-title">
-        <div class="panel-heading"><h2 id="recent-title">최근 에이전트 활동</h2><button type="button" class="text-button" data-jump="runs">전체 기록 보기 <span aria-hidden="true">↗</span></button></div>
-        <div id="agent-activity"></div>
-      </section>
-    </div>
-    <div class="home-secondary">
-      <section class="panel source-panel" aria-labelledby="source-title">
-        <div class="panel-heading"><h2 id="source-title">공식 출처</h2></div>
-        <p id="inbox-status" class="secondary"></p><ul id="official-sources" class="source-status"></ul>
-        <details><summary>로컬 공고 수신 폴더</summary><code id="inbox-path"></code></details>
-      </section>
-      <section class="panel settings" aria-labelledby="settings-title">
-        <div class="panel-heading"><h2 id="settings-title">내 정보</h2><button type="button" data-edit-profile>수정</button></div>
-        <dl id="profile-summary"></dl>
-      </section>
-    </div>
+  <section class="chat-panel" aria-labelledby="chat-title">
+    <div class="chat-heading"><h2 id="chat-title">ORBIT과 대화하기</h2><button type="button" id="chat-reset" class="text-button" hidden>새 대화</button></div>
+    <div id="chat-log" role="log" aria-label="ORBIT과 나눈 대화" tabindex="0"></div>
+    <div id="chat-suggestions" class="chat-suggestions" aria-label="이렇게 말해 보세요"></div>
+    <form id="chat-form" class="chat-composer">
+      <label for="chat-input" class="visually-hidden">ORBIT에게 할 말</label>
+      <textarea id="chat-input" maxlength="2000" rows="1" placeholder="무엇을 도와드릴까요?"></textarea>
+      <button type="submit" class="primary" id="chat-send">보내기</button>
+      <button type="button" id="chat-stop" hidden>멈추기</button>
+    </form>
+    <p class="chat-note">저장과 내 정보 변경은 승인 버튼을 눌러야 이뤄져요.<span id="chat-model-note"></span></p>
+  </section>
   </div>
 </section>
 <section id="notices" hidden>
+<section class="panel inbox" aria-labelledby="inbox-title">
+  <div class="panel-heading"><h2 id="inbox-title"><span class="persona oppo">OppO</span> 자동 추천</h2><span id="recommendation-count" class="count"></span></div>
+  <div id="auto-recommendations"></div>
+</section>
 <div class="section-heading"><h2>공식 공고 <span id="notice-count"></span></h2><div class="actions"><label>접수 상태 <select id="window-filter"><option value="active">접수 중·예정</option><option value="all">전체 공고</option><option value="closed">종료</option><option value="unverified">일정 확인 필요</option></select></label><label>분야 <select id="filter"><option value="">전체</option></select></label><label><input type="checkbox" id="goal-only"> 내 목표만</label><label><input type="checkbox" id="recommended-only"> 추천만</label><button type="button" class="primary" id="review-all">공고 전체 판단</button></div></div>
 <div id="cards" class="grid"></div>
+<section class="panel source-panel" aria-labelledby="source-title">
+  <div class="panel-heading"><h2 id="source-title">공식 출처</h2></div>
+  <p id="inbox-status" class="secondary"></p><ul id="official-sources" class="source-status"></ul>
+  <details><summary>로컬 공고 수신 폴더</summary><code id="inbox-path"></code></details>
+</section>
 </section>
 <section id="studio" hidden>
   <section class="panel handoff-panel" aria-labelledby="handoff-title"><div class="panel-heading"><h2 id="handoff-title">궤도 인계 기록</h2></div><ol id="handoff-steps"></ol></section>
@@ -124,12 +114,27 @@
   </div>
 </section>
 <section id="portfolio" hidden>
-<section class="panel orbit-log" aria-labelledby="orbit-log-title"><div class="panel-heading"><h2 id="orbit-log-title"><span class="persona outo">OutO</span> 내 Orbit Log</h2><span id="archive-count" class="count"></span></div><div id="archive-list"></div></section>
+<div class="library">
+  <div class="library-index">
+    <div class="library-filter" role="group" aria-label="자료 종류"><button type="button" data-kind="" aria-pressed="true">전체</button><button type="button" data-kind="production" aria-pressed="false">초안</button><button type="button" data-kind="portfolio" aria-pressed="false">활동 기록</button><button type="button" data-kind="folio" aria-pressed="false">포트폴리오</button></div>
+    <ul id="archive-list"></ul>
+    <button type="button" class="primary library-ask" data-ask="내 활동으로 포트폴리오 만들어줘">ORBIT에게 포트폴리오 부탁하기</button>
+  </div>
+  <article id="archive-reader" class="panel" tabindex="-1" aria-label="선택한 자료"></article>
+</div>
+<details id="activity-box"><summary>활동 기록 추가하기</summary>
 <div class="portfolio-layout">
 <form id="activity" class="panel"><h2>활동 기록</h2><label>참여한 활동<select name="id"></select></label><label id="own-title" hidden>활동 이름<input name="title" maxlength="150" placeholder="예: 교내 해커톤"></label><label>맡은 역할<input name="role" required maxlength="1000"></label><label>내가 한 일<textarea name="work" required maxlength="1000"></textarea></label><label>확인한 결과<textarea name="result" required maxlength="1000"></textarea></label><label>근거<textarea name="evidence" required maxlength="1000" placeholder="회의록, 수료증, 작업 파일 이름, 결과물 링크"></textarea></label><label class="inline"><input name="demo" type="checkbox"> 데모용 활동 기록</label><div class="actions"><button type="button" id="sample">데모 기록 불러오기</button><button class="primary">초안 작성</button></div></form>
 <div id="draft" class="panel"></div>
 </div>
+</details>
 </section>
-<section id="runs" hidden><div class="section-heading"><h2>판단과 승인 이력</h2><a href="/api/records">JSON 보기</a></div><p id="usage" class="secondary"></p><div id="history"></div></section>
+<section id="runs" hidden>
+<section class="panel recent-panel" aria-labelledby="recent-title">
+  <div class="panel-heading"><h2 id="recent-title">최근 에이전트 활동</h2></div>
+  <div id="agent-activity"></div>
+</section>
+<div class="section-heading"><h2>판단과 승인 이력</h2><a href="/api/records">JSON 보기</a></div><p id="usage" class="secondary"></p><div id="history"></div></section>
 </main>
+<dialog id="folio-view" aria-label="포트폴리오"><button type="button" id="folio-close" class="text-button">닫기</button><div id="folio-body"></div></dialog>
 </body></html>

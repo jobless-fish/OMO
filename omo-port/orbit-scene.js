@@ -903,6 +903,8 @@ var Satellite = class {
 	constructor(key, shared) {
 		this.mood = SATELLITES[key];
 		this.active = false;
+		this.busy = false;
+		this.lean = 0;
 		this.time = Math.random() * 6;
 		this.hopTime = null;
 		this.eyes = blinker(1.5 + Math.random() * 3);
@@ -958,12 +960,19 @@ var Satellite = class {
 			}
 			if (t === 1) this.hopTime = null;
 		}
+		if (this.busy && !calm) {
+			this.lookTarget.set(.75 + Math.sin(this.time * 1.7) * .25, .35 + Math.sin(this.time * 2.9) * .25);
+			if (this.hopTime === null) {
+				this.orbit.rotation.y = -this.time * 2.6;
+				lift = Math.abs(Math.sin(this.time * 3.4)) * .035;
+			}
+		}
 		const follow = calm ? 0 : 1;
 		this.look.x = THREE.MathUtils.damp(this.look.x, this.lookTarget.x * follow, 5, dt);
 		this.look.y = THREE.MathUtils.damp(this.look.y, this.lookTarget.y * follow, 5, dt);
 		const beat = this.time * tempo;
 		this.rig.position.y = lift;
-		this.rig.rotation.set(this.look.y * .08, this.look.x * .32, (calm ? 0 : Math.sin(beat) * sway) - this.look.x * .04);
+		this.rig.rotation.set(this.look.y * .08, this.look.x * .32, (calm ? 0 : Math.sin(beat) * sway) - this.look.x * .04 + this.lean);
 	}
 	beforeRender() {
 		this.rig.updateMatrixWorld(true);
@@ -1133,7 +1142,7 @@ var Satellites = class {
 		this.abort = new AbortController();
 		window.addEventListener("pointermove", (e) => {
 			for (const { canvas, satellite, seen } of this.cast) {
-				if (!seen) continue;
+				if (!seen || satellite.busy) continue;
 				const box = canvas.getBoundingClientRect();
 				satellite.lookTarget.set(THREE.MathUtils.clamp((e.clientX - box.left - box.width / 2) / 420, -1, 1), THREE.MathUtils.clamp((e.clientY - box.top - box.height / 2) / 420, -1, 1));
 			}
@@ -1165,7 +1174,7 @@ var Satellites = class {
 		}
 	}
 	#draw({ canvas, ctx, satellite }) {
-		const ratio = Math.min(window.devicePixelRatio, 2);
+		const ratio = Math.min(window.devicePixelRatio, 2) * 1.5;
 		const w = Math.round(canvas.clientWidth * ratio);
 		const h = Math.round(canvas.clientHeight * ratio);
 		if (!w || !h) return;
@@ -1176,9 +1185,9 @@ var Satellites = class {
 		const size = this.renderer.getSize(new THREE.Vector2());
 		if (size.x !== w || size.y !== h) this.renderer.setSize(w, h, false);
 		const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-		const half = Math.max(.64, .735 / (w / h));
+		const half = Math.max(.97, .86 / (w / h));
 		const distance = half / tan + .35;
-		const top = 1.82;
+		const top = 1.84;
 		this.camera.aspect = w / h;
 		this.camera.position.set(0, top - half + distance * .07, distance);
 		this.camera.lookAt(0, top - half, 0);
@@ -1190,8 +1199,126 @@ var Satellites = class {
 		ctx.drawImage(this.renderer.domElement, 0, 0);
 	}
 };
+// src/work-stage.js
+/**
+* Lets Oppo, Obsio and Outo leave their waiting place and work inside the conversation.
+*
+* app.js draws an empty `.work-spot[data-worker="oppo"]` while a step is running. The matching
+* character hops over to it, works there, and hops back once the spot is gone. Only the canvas
+* moves; its slot stays in the dock, so the page never reflows because of it.
+*/
+var clamp = (value, low, high) => Math.min(Math.max(value, low), high);
+var centre = (box) => [box.left + box.width / 2, box.bottom];
+function startWorkStage(trio, log) {
+	const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+	const actors = trio.cast.map(({ name, slot, canvas, satellite }) => ({
+		name,
+		slot,
+		canvas,
+		satellite,
+		x: 0,
+		y: 0,
+		vx: 0,
+		vy: 0,
+		size: 1,
+		walked: 0
+	}));
+	let frame;
+	let last;
+	/** The spot this character should be at, unless it has scrolled out of the conversation. */
+	function spotOf(name) {
+		const box = log.querySelector(`.work-spot[data-worker="${name}"]`)?.getBoundingClientRect();
+		if (!box?.height) return null;
+		const view = log.getBoundingClientRect();
+		const middle = box.top + box.height / 2;
+		return middle > view.top && middle < view.bottom ? box : null;
+	}
+	function move(actor, dt) {
+		const { canvas, satellite } = actor;
+		const spot = spotOf(actor.name);
+		const home = actor.slot.getBoundingClientRect();
+		let [tx, ty, size] = [
+			0,
+			0,
+			1
+		];
+		if (spot && home.height) {
+			const [sx, sy] = centre(spot);
+			const [hx, hy] = centre(home);
+			[tx, ty, size] = [
+				sx - hx,
+				sy - hy,
+				spot.height / home.height
+			];
+		}
+		const away = Boolean(spot);
+		if (actor.away !== away) {
+			actor.away = away;
+			actor.slot.parentElement.classList.toggle("is-away", away);
+			satellite.hop();
+		}
+		if (calm.matches) Object.assign(actor, {
+			x: tx,
+			y: ty,
+			vx: 0,
+			vy: 0,
+			size
+		});
+		else {
+			const steps = Math.ceil(dt / .016);
+			const h = dt / steps;
+			for (let i = 0; i < steps; i++) {
+				actor.vx += (49 * (tx - actor.x) - 14 * actor.vx) * h;
+				actor.vy += (49 * (ty - actor.y) - 14 * actor.vy) * h;
+				actor.x += actor.vx * h;
+				actor.y += actor.vy * h;
+			}
+			actor.size += (size - actor.size) * Math.min(dt * 7, 1);
+		}
+		const speed = Math.hypot(actor.vx, actor.vy);
+		const left = Math.hypot(tx - actor.x, ty - actor.y);
+		const settled = left < 1 && speed < 8;
+		actor.walked += speed * dt;
+		const hop = settled ? 0 : Math.abs(Math.sin(actor.walked / 42)) * clamp(speed / 500, 0, 1) * 24;
+		satellite.lean = settled ? 0 : -clamp(actor.vx / 900, -1, 1) * .22;
+		satellite.busy = away && left < 14;
+		if (settled && !away) {
+			Object.assign(actor, {
+				x: 0,
+				y: 0,
+				vx: 0,
+				vy: 0,
+				size: 1
+			});
+			canvas.style.transform = "";
+			return false;
+		}
+		canvas.style.transform = `translate(${actor.x.toFixed(1)}px, ${(actor.y - hop).toFixed(1)}px) scale(${actor.size.toFixed(3)})`;
+		return true;
+	}
+	function tick(now) {
+		const dt = last === void 0 ? .016 : Math.min((now - last) / 1e3, .5);
+		last = now;
+		frame = actors.map((actor) => move(actor, dt)).some(Boolean) ? requestAnimationFrame(tick) : void 0;
+	}
+	function wake() {
+		if (frame !== void 0) return;
+		last = void 0;
+		frame = requestAnimationFrame(tick);
+	}
+	for (const { canvas } of actors) canvas.style.transformOrigin = "50% 100%";
+	new MutationObserver(() => {
+		if (log.querySelector(".work-spot")) wake();
+	}).observe(log, {
+		childList: true,
+		subtree: true
+	});
+	log.addEventListener("scroll", () => {
+		if (log.querySelector(".work-spot")) wake();
+	}, { passive: true });
+}
 // src/orbit-scene.css?inline
-var orbit_scene_default = "/* ORBIT, at the top of the home screen */\r\n.intro .orbit-visual { display: none; }\r\n.intro[data-view=\"home\"] .orbit-visual {\r\n  display: block; position: relative; flex: 0 0 clamp(250px, 32vw, 400px); height: 320px;\r\n  margin: -18px -14px -18px 0; pointer-events: auto;\r\n}\r\n.intro .orbit-visual #orbit-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }\r\n.intro .orbit-visual[data-renderer=\"webgl\"] .orbit-fallback { display: none; }\r\n/* The drawn rings and dots would cross the real ring and the text. */\r\n.intro[data-view=\"home\"]::before, .intro[data-view=\"home\"]::after,\r\n.intro[data-view=\"home\"] #agent-live::after { content: none; }\r\n\r\n#orbit-briefing { margin-top: 20px; max-width: 34em; word-break: keep-all; overflow-wrap: anywhere; }\r\n#orbit-briefing span { font-size: 12px; font-weight: 700; color: #d3c6fa; }\r\n#orbit-briefing p { margin: 4px 0 0; font-size: 14px; color: #e0d9f0; }\r\n#orbit-briefing p:first-of-type { font-size: 17px; font-weight: 700; line-height: 1.5; color: #fff; }\r\n.intro:not([data-view=\"home\"]) #orbit-briefing { display: none; }\r\n/* The briefing says the same thing; keep the status for screen readers. */\r\n.intro[data-view=\"home\"] #orbit-briefing:not([hidden]) ~ #agent-live {\r\n  position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden;\r\n  clip-path: inset(50%);\r\n}\r\n\r\n/* Oppo, Obsio and Outo */\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-step {\r\n  padding: 0; gap: 0; overflow: hidden; align-items: stretch;\r\n}\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-step .orbit-face {\r\n  display: block; flex: 0 0 170px; width: 170px; height: 166px; min-height: 0; padding: 0;\r\n  border: 0; border-radius: 0; background: none;\r\n}\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-step > span + span {\r\n  align-content: center; padding: 12px 14px 12px 4px; text-align: left; word-break: keep-all;\r\n}\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-step strong { font-size: 15px; }\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-step small { font-size: 12px; }\r\n.orbit-route .orbit-step.is-active { border-color: var(--phase); box-shadow: 0 0 0 1px var(--phase); }\r\n\r\n@media (max-width: 1180px) and (min-width: 536px) {\r\n  .orbit-route[data-renderer=\"webgl\"] .orbit-step { flex-direction: column; }\r\n  .orbit-route[data-renderer=\"webgl\"] .orbit-step .orbit-face { flex: 0 0 150px; width: 100%;\r\n    -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent);\r\n  }\r\n  .orbit-route[data-renderer=\"webgl\"] .orbit-step > span + span { padding: 0 12px 14px; text-align: center; }\r\n}\r\n@media (max-width: 535px) {\r\n  .intro[data-view=\"home\"] .orbit-visual {\r\n    order: -1; flex: 0 0 240px; width: 100%; height: 240px; margin: -8px 0 -10px;\r\n  }\r\n}\r\n";
+var orbit_scene_default = "/* ORBIT, at the top of the home screen */\r\n.intro .orbit-visual { display: none; }\r\n.intro[data-view=\"home\"] .orbit-visual {\r\n  display: block; position: relative; flex: 0 0 clamp(250px, 32vw, 400px); height: 236px;\r\n  margin: 0 -14px 0 0; pointer-events: auto;\r\n}\r\n.intro .orbit-visual #orbit-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }\r\n.intro .orbit-visual[data-renderer=\"webgl\"] .orbit-fallback { display: none; }\r\n/* The drawn rings and dots would cross the real ring and the text. */\r\n.intro[data-view=\"home\"]::before, .intro[data-view=\"home\"]::after,\r\n.intro[data-view=\"home\"] #agent-live::after { content: none; }\r\n\r\n#orbit-briefing { margin-top: 20px; max-width: 34em; word-break: keep-all; overflow-wrap: anywhere; }\r\n#orbit-briefing span { font-size: 12px; font-weight: 700; color: #d3c6fa; }\r\n#orbit-briefing p { margin: 4px 0 0; font-size: 14px; color: #e0d9f0; }\r\n#orbit-briefing p:first-of-type { font-size: 17px; font-weight: 700; line-height: 1.5; color: #fff; }\r\n.intro:not([data-view=\"home\"]) #orbit-briefing { display: none; }\r\n/* The briefing says the same thing; keep the status for screen readers. */\r\n.intro[data-view=\"home\"] #orbit-briefing:not([hidden]) ~ #agent-live {\r\n  position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden;\r\n  clip-path: inset(50%);\r\n}\r\n\r\n/* Oppo, Obsio and Outo wait in the dock; the canvas leaves it to work in the conversation. */\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-face {\r\n  display: block; width: 100%; height: 128px; min-height: 0; padding: 0;\r\n  border: 0; border-radius: 0; background: none;\r\n}\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-face canvas { position: relative; z-index: 1; will-change: transform; }\r\n.orbit-route .is-away .orbit-face canvas { pointer-events: none; }\r\n@media (max-width: 690px) {\r\n  .orbit-route[data-renderer=\"webgl\"] .orbit-face { height: 116px; }\r\n}\r\n\r\n@media (max-width: 535px) {\r\n  .intro[data-view=\"home\"] .orbit-visual {\r\n    order: -1; flex: 0 0 240px; width: 100%; height: 240px; margin: -8px 0 -10px;\r\n  }\r\n}\r\n";
 // src/orbit-scene.js
 /**
 * One More Orbit - characters for the home screen. Built from omo-web/src.
@@ -1201,6 +1328,7 @@ var orbit_scene_default = "/* ORBIT, at the top of the home screen */\r\n.intro 
 * #official-sources) and makes no requests of its own:
 *   - ORBIT, the core, floats in #orbit-visual and briefs on the whole system
 *   - Oppo, Obsio and Outo take the .orbit-face slots; their visors mirror the page
+*   - while #chat-log shows a .work-spot, its character goes there to work
 */
 var $ = (selector) => document.querySelector(selector);
 var intro = $("#intro");
@@ -1300,6 +1428,8 @@ function startSatellites() {
 		});
 	}
 	follow();
+	const log = $("#chat-log");
+	if (log) startWorkStage(trio, log);
 }
 if (intro && host) {
 	const style = document.createElement("style");

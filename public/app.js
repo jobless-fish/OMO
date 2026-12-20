@@ -5,7 +5,7 @@ const activity = $('#activity');
 const labels = {recommended:'추천',hold:'보류',closed:'종료',silent:'알림 생략',approved:'승인',rejected:'거절',pending:'승인 대기',created:'작성',saved:'저장'};
 let state;
 let busy = false;
-let startingBrief = '';
+let chatting = null;
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
 const option = (value,label = value) => '<option value="' + escape(value) + '">' + escape(label) + '</option>';
 function show(tab) {
@@ -15,8 +15,8 @@ function show(tab) {
   for (const button of document.querySelectorAll('[data-tab]')) {
     button.setAttribute('aria-current',button.dataset.tab === (tab === 'welcome' ? 'profile' : tab) ? 'page' : 'false');
   }
-  $('#title').textContent = {welcome:'반가워요, ORBIT이에요',profile:'내 정보',home:'One More Orbit',notices:'OppO · 기회 탐색',studio:'ObsiO · 아이디어 추천',outo:'OutO · 제작 도우미',portfolio:'Orbit Log',runs:'에이전트 실행 기록'}[tab];
-  $('#subtitle').textContent = {welcome:'몇 가지만 알려주시면 나에게 맞는 공고와 아이디어를 준비할게요. 언제든 고칠 수 있어요.',profile:'바꾼 내용은 다음 추천과 아이디어부터 반영돼요.',home:'OMO가 내 목표에 맞는 공고를 찾고, 아이디어를 제출용 초안으로 발전시키는 데 도움을 줘요.',notices:'공고를 분야와 접수 상태별로 찾아보세요.',studio:'공고를 고르고 아이디어를 받아보세요. 마음에 드는 제안은 오토에게 넘길 수 있어요.',outo:'선택한 아이디어의 초안을 수정하고 Orbit Log에 저장합니다.',portfolio:'본인이 맡은 역할과 결과를 기록하고 초안을 검토하세요.',runs:'공고 원문, 판단 이유, 도구 호출과 승인 결과를 확인합니다.'}[tab];
+  $('#title').textContent = {welcome:'반가워요, ORBIT이에요',profile:'내 정보',home:'One More Orbit',notices:'OppO · 기회 탐색',studio:'ObsiO · 아이디어 추천',outo:'OutO · 제작 도우미',portfolio:'자료실',runs:'에이전트 실행 기록'}[tab];
+  $('#subtitle').textContent = {welcome:'몇 가지만 알려주시면 나에게 맞는 공고와 아이디어를 준비할게요. 언제든 고칠 수 있어요.',profile:'바꾼 내용은 다음 추천과 아이디어부터 반영돼요.',home:'OMO가 내 목표에 맞는 공고를 찾고, 아이디어를 제출용 초안으로 발전시키는 데 도움을 줘요.',notices:'공고를 분야와 접수 상태별로 찾아보세요.',studio:'공고를 고르고 아이디어를 받아보세요. 마음에 드는 제안은 오토에게 넘길 수 있어요.',outo:'선택한 아이디어의 초안을 수정하고 Orbit Log에 저장합니다.',portfolio:'저장한 초안과 활동 기록, 포트폴리오가 모이는 곳이에요.',runs:'공고 원문, 판단 이유, 도구 호출과 승인 결과를 확인합니다.'}[tab];
 }
 const needsProfile = () => state.profileReady === false;
 function openProfile() {
@@ -29,7 +29,7 @@ function openProfile() {
   $('#setup-next').hidden = true;
   $('#profile-save').textContent = first ? '저장하고 시작하기' : '추천 조건 저장';
   $('#profile-cancel').textContent = first ? '나중에 입력할게요' : '취소';
-  $('#privacy-note').textContent = '입력한 정보는 이 컴퓨터에 저장돼요.' + (state.live ? ' 추천과 아이디어를 만들 때 AI 모델(OpenAI)에도 전달돼요.' : '');
+  $('#privacy-note').textContent = '입력한 정보는 이 컴퓨터에 저장돼요.' + (state.live ? ' 추천, 아이디어, 대화에 답할 때 AI 모델(OpenAI)에도 전달돼요.' : '');
   show(first ? 'welcome' : 'profile');
   window.scrollTo(0,0);
   (profile.querySelector('[name=goal]:checked') || profile.querySelector('[name=goal]'))?.focus({preventScroll:true});
@@ -75,24 +75,27 @@ function scheduleMarkup(item) {
 const clock = value => new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value));
 const fullTime = value => new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value));
 
+function drawDock() {
+  for (const [name,step] of ['oppo','obsio','outo'].map(name => [name,$('.orbit-step.' + name)])) {
+    const active = $('#intro').dataset.orbit === name || Boolean($('#chat-log .work-spot[data-worker="' + name + '"]'));
+    step.classList.toggle('is-active',active);
+    const label = active ? '작업 중' : '대기 중';
+    if (step.querySelector('em').textContent !== label) step.querySelector('em').textContent = label;
+  }
+}
 function drawAgent() {
   const work = state.activeWork;
   const watching = state.officialSources.filter(source => source.status === 'collecting');
   const orbit = work ? ({ideas:'obsio',production:'outo',portfolio:'outo'}[work.kind] || 'oppo') : watching.length ? 'oppo' : 'idle';
   const intro = $('#intro');
   if (intro.dataset.orbit !== orbit) intro.dataset.orbit = orbit;
-  for (const step of $('.orbit-route').children) step.classList.toggle('is-active',step.classList.contains(orbit));
+  drawDock();
   const next = state.nextOfficialAt ? '다음 확인 ' + clock(state.nextOfficialAt) + ' KST' : '';
   const headline = work ? (({portfolio:'포트폴리오 작성 중',ideas:'옵시오가 경험 연결 중',production:'오토가 초안 제작 중'}[work.kind] || 'Deep Agents 판단 중'))
-    : watching.length ? '오포가 공고 확인 중' : needsProfile() ? '내 정보를 기다리는 중' : state.officialEnabled ? '오포 자동 감시 중' : '로컬 데모';
+    : chatting ? 'ORBIT이 요청을 처리하는 중' : watching.length ? '오포가 공고 확인 중' : needsProfile() ? '내 정보를 기다리는 중' : state.officialEnabled ? '오포 자동 감시 중' : '로컬 데모';
   const detail = work?.title || (watching.length ? watching.map(source=>source.name).join(' · ') : next);
   $('#setup-reminder').hidden = !needsProfile();
   $('#hero-context').innerHTML = needsProfile() ? '' : '<span>목표 <strong>' + escape(state.profile.goal) + '</strong></span><span>주당 ' + escape(state.profile.hours) + '시간</span>';
-  $('#profile-summary').innerHTML = needsProfile() ? '<dt>아직 입력하지 않았어요</dt>' : [
-    ['키울 역량',state.profile.goal],['현재 상태',state.profile.role],['주당 시간',state.profile.hours + '시간'],
-    ['출생 연도',state.profile.birthYear || '입력 안 함'],['국적',{KR:'대한민국',OTHER:'그 외'}[state.profile.nationality] || '입력 안 함'],
-    ['전공 계열',{STEM:'이공계',OTHER:'그 외'}[state.profile.major] || '입력 안 함'],
-  ].map(([name,value]) => '<div><dt>' + name + '</dt><dd>' + escape(value) + '</dd></div>').join('');
   const livePanel = $('#agent-live');
   const rendered = '<p><span class="status-dot" aria-hidden="true"></span>' + escape(headline) + '</p>' + (detail ? '<small>' + escape(detail) + '</small>' : '');
   if (livePanel.innerHTML !== rendered) livePanel.innerHTML = rendered;
@@ -126,6 +129,248 @@ function drawAgent() {
     historyPanel.dataset.rendered = activityMarkup;
   }
 }
+
+// ---- Conversation with ORBIT ----
+const chatLog = $('#chat-log');
+const chatInput = $('#chat-input');
+const starters = ['나한테 맞는 공고 찾아줘','지금 지원할 만한 공고로 초안까지 잡아줘','내 활동으로 포트폴리오 만들어줘','내가 한 활동을 기록하고 싶어'];
+const firstTalk = ['개발 역량을 키우고 싶어. 교육생이고 일주일에 4시간 쓸 수 있어','OMO는 뭘 해줘?'];
+const personas = {find:['oppo','오포'],review:['oppo','오포'],ideas:['obsio','옵시오'],production:['outo','오토'],portfolio:['outo','오토']};
+const stepText = {
+  find:title => '‘' + title + '’에 맞는 공고 찾기', review:title => '「' + title + '」 자격과 활동 내용 확인',
+  ideas:title => '「' + title + '」와 내 경험 연결', production:title => '「' + title + '」 초안 쓰기', portfolio:title => '「' + title + '」 활동 기록 정리',
+};
+const say = (text,label) => '<button type="button" data-say="' + escape(text) + '">' + escape(label) + '</button>';
+const prose = text => escape(text.trim()).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>');
+function approval(part,question,yes,done) {
+  if (part.status === 'approved') return '<p class="chat-outcome">' + done + '</p>';
+  if (part.status === 'rejected') return '<p class="chat-outcome">반영하지 않았어요.</p>';
+  return '<p class="secondary">' + question + '</p><div class="actions"><button type="button" class="primary" data-card="' + part.id + '" data-choice="approve">' + yes +
+    '</button><button type="button" data-card="' + part.id + '" data-choice="reject">하지 않기</button></div>';
+}
+const folioLooks = {statement:'한 문장형',list:'목록형',case:'사례형'};
+const folioTools = folio => '<div class="folio-tools"><div class="library-filter" role="group" aria-label="포트폴리오 모양">' + Object.entries(folioLooks).map(([look,label]) =>
+    '<button type="button" data-look="' + look + '" data-folio="' + escape(folio.id) + '" aria-pressed="' + (folio.style === look) + '">' + label + '</button>').join('') + '</div>' +
+  '<div class="actions"><button type="button" class="primary" data-print>PDF로 저장</button><a href="/folio/' + escape(folio.id) + '?download=1">HTML 내려받기</a></div></div>';
+const folioFrame = folio => '<iframe class="folio-frame" title="포트폴리오 미리보기" sandbox="allow-same-origin allow-modals" src="/folio/' + escape(folio.id) + '?style=' + folio.style + '"></iframe>';
+const findFolio = id => (state.archive || []).find(item => item.id === id)?.folio || (state.chat || []).flatMap(message => message.parts || []).find(part => part.folio?.id === id)?.folio;
+function openFolio(id) {
+  const folio = findFolio(id);
+  if (!folio) return;
+  const view = $('#folio-view');
+  $('#folio-body').innerHTML = folioTools(folio) + folioFrame(folio);
+  if (!view.open) view.showModal();
+}
+const cardMarkup = {
+  folio:part => {
+    const {folio} = part;
+    const newest = (state.chat || []).flatMap(message => message.parts || []).concat(chatting?.messages[1].parts || []).filter(item => item?.type === 'folio').at(-1);
+    const stale = part.status === 'pending' && newest && newest.id !== part.id;
+    return '<article class="chat-card wide"><p class="tag">' + (stale ? '이전 포트폴리오' : '포트폴리오 · ' + folioLooks[folio.style]) + '</p>' +
+      (stale ? '' : '<div class="folio-paper ' + folio.style + '">' + (folio.name || folio.contact ? '<p class="folio-who"><strong>' + escape(folio.name) + '</strong><span>' + escape(folio.contact) + '</span></p>' : '') + '<h3>' + escape(folio.headline) + '</h3><p>' + escape(folio.intro) + '</p><ul>' +
+        folio.projects.map(project => '<li><strong>' + escape(project.title) + '</strong><span>' + escape(project.summary) + '</span></li>').join('') +
+        folio.plans.map(plan => '<li><strong>' + escape(plan.title) + '</strong><span>준비 중인 기획</span></li>').join('') + '</ul></div>') +
+      (stale ? '<p class="chat-outcome">아래에 새로 만든 포트폴리오가 있어요.</p>' : approval(part,'이 포트폴리오를 자료실에 저장할까요?','저장하기','자료실에 저장했어요. <button type="button" class="text-button" data-open-item="' + escape(folio.id) + '">자료실에서 보기</button>')) +
+      (stale ? '' : '<button type="button" class="text-button" data-view-folio="' + escape(folio.id) + '">전체 보기 · 모양 바꾸기</button>') + '</article>';
+  },
+  notices:part => part.items.map((item,index) => {
+    const tone = {recommended:'추천',candidate:'검토 전 후보',hold:'보류'}[item.status];
+    const close = item.closes ? item.closes + (item.closesTime ? ' ' + item.closesTime : '') + ' 마감' + (daysRemaining(item) ? ' · ' + daysRemaining(item) : '') : '마감일 미확인';
+    return '<article class="chat-card"><p class="tag">' + (index + 1) + ' · ' + tone + ' · ' + escape(close) + '</p><h3>' + escape(item.title) + '</h3><p>' + escape(item.reason) + '</p>' +
+      confirmMarkup(item) + '<div class="actions">' + (item.status === 'hold' ? '' : say('「' + item.title + '」로 아이디어 내줘','아이디어 내기')) +
+      '<a href="' + escape(item.source) + '" target="_blank" rel="noopener">공식 공고</a></div></article>';
+  }).join(''),
+  ideas:part => part.ideas.map((idea,index) => {
+    const current = state.projects[part.notice]?.ideas?.some(item => item.id === idea.id);
+    return '<article class="chat-card"><p class="tag">' + (index + 1) + '번째 아이디어</p><h3>' + escape(idea.title) + '</h3><p>' + escape(idea.pitch) + '</p>' +
+      (idea.experience ? '<p class="secondary">활용한 경험 · ' + escape(idea.experience.title) + '</p>' : '') +
+      (current ? '<div class="actions">' + say('「' + idea.title + '」 아이디어로 초안 써줘','이걸로 초안 쓰기') + '</div>' : '') + '</article>';
+  }).join(''),
+  draft:part => {
+    const draft = state.projects[part.notice]?.draft;
+    const stale = part.status === 'pending' && draft && draft.id !== part.draftId;
+    return '<article class="chat-card wide"><p class="tag">' + (stale ? '이전 초안' : '초안') + '</p><h3>' + escape(part.title) + '</h3><details data-fold="' + part.id + (stale ? '-old"' : '" open') + '><summary>내용 보기</summary><pre>' + escape(part.text) + '</pre></details>' +
+      (stale ? '<p class="chat-outcome">아래에 새로 쓴 초안이 있어요.</p>' : approval(part,'이 초안을 자료실에 저장할까요?','저장하기','자료실에 저장했어요. <button type="button" class="text-button" data-open-item="' + escape(part.draftId) + '">자료실에서 보기</button>')) +
+      (stale ? '' : '<button type="button" class="text-button" data-edit-draft="' + escape(part.notice) + '">직접 고치기</button>') + '</article>';
+  },
+  activity:part => '<article class="chat-card wide"><p class="tag">활동 기록</p><h3>' + escape(part.title) + '</h3><pre>' + escape(part.text) + '</pre>' +
+    approval(part,'사실과 맞는지 확인해 주세요. 승인하면 다음 아이디어부터 이 경험을 써요.','승인하고 기록하기','자료실에 기록했어요.') + '</article>',
+  profile:part => '<article class="chat-card wide"><p class="tag">내 정보 변경</p><dl class="chat-profile"><div><dt>키울 역량</dt><dd>' + escape(part.profile.goal) + '</dd></div><div><dt>현재 상태</dt><dd>' + escape(part.profile.role) +
+    '</dd></div><div><dt>주당 시간</dt><dd>' + escape(part.profile.hours) + '시간</dd></div></dl>' + approval(part,'이렇게 저장할까요?','저장하기','내 정보에 반영했어요.') +
+    (part.status === 'approved' ? '<div class="actions">' + say('나한테 맞는 공고 찾아줘','맞는 공고 찾기') + '</div>' : '') + '</article>',
+};
+// While a step runs, its character comes over and works at a desk showing the real material.
+// Looking through the notices takes no time at all, so the character stays a moment longer than the work.
+const STAY = 2200;
+let lingering = false;
+const arrived = new Map();
+const deskLine = text => '<li>' + escape(text) + '</li>';
+function deskMarkup(part) {
+  if (part.kind === 'find') {
+    const titles = state.notices.filter(item => intakeStatus(item) === 'open').slice(-9).map(item => item.title);
+    return '<ul class="desk-list">' + [...titles,...titles].map(deskLine).join('') + '</ul><i class="desk-scan"></i>';
+  }
+  if (part.kind === 'review') {
+    const item = state.notices.find(notice => notice.title === part.title);
+    return '<p class="desk-paper">' + escape((item?.officialTask || item?.evidence || part.title).slice(0,260)) + '</p><i class="desk-scan"></i>';
+  }
+  if (part.kind === 'ideas') {
+    const past = (state.archive || []).filter(item => item.kind === 'portfolio' && !item.demo).slice(0,2).map(item => item.title);
+    return '<div class="desk-link"><ul>' + (past.length ? past : ['목표 · ' + state.profile.goal]).map(deskLine).join('') + '</ul><span><b></b><b></b><b></b></span><ul>' + deskLine(part.title) + '</ul></div>';
+  }
+  const parts = part.kind === 'portfolio' ? ['맡은 역할','내가 한 일','확인한 결과'] : ['풀 문제','방법','첫 주에 할 일'];
+  return '<ol class="desk-draft">' + parts.map(name => '<li><strong>' + name + '</strong><i></i><i></i></li>').join('') + '</ol>';
+}
+function stageMarkup(part) {
+  const [tone,name] = personas[part.kind];
+  const done = part.status === 'done';
+  return '<div class="work-stage ' + tone + (done ? ' done' : '') + '"><span class="work-spot" data-worker="' + tone + '"></span><div class="work-desk"><p><span class="persona">' + name + '</span>' +
+    escape(stepText[part.kind](part.title)) + '</p><div class="desk-screen" aria-hidden="true">' + deskMarkup(part) + '</div><small>' + escape(part.detail || (done ? '끝났어요' : part.kind === 'find' ? '찾는 중' : '작업 중 · 보통 10~30초 걸려요')) + '</small></div></div>';
+}
+function partMarkup(part) {
+  if (part.type === 'step' && (arrived.get(part.id) === Infinity || arrived.get(part.id) > Date.now()) && ['running','done'].includes(part.status)) return stageMarkup(part);
+  if (part.type === 'text') return part.text.trim() ? '<p class="chat-text">' + prose(part.text) + '</p>' : '';
+  if (part.type === 'step') {
+    const [tone,name] = personas[part.kind];
+    return '<div class="chat-step ' + tone + ' ' + part.status + '"><span class="step-mark" aria-hidden="true">' + ({done:'✓',error:'!',stopped:'–'}[part.status] || '') + '</span><div><span class="persona">' + name + '</span>' + escape(stepText[part.kind](part.title)) +
+      ({error:' · 실패',stopped:' · 멈춤'}[part.status] || '') + (part.detail ? '<small>' + escape(part.detail) + '</small>' : '') + '</div></div>';
+  }
+  return '<div class="chat-cards">' + cardMarkup[part.type](part) + '</div>';
+}
+const messageMarkup = message => message.role === 'user' ? '<div class="chat-message user"><p>' + escape(message.text) + '</p></div>'
+  : '<div class="chat-message orbit"><span class="chat-name">ORBIT</span>' + message.parts.map(partMarkup).join('') + (message.live && !message.parts.some(part => part.status === 'running') && message.parts.at(-1)?.type !== 'text' ? '<p class="chat-thinking">생각하는 중</p>' : '') + '</div>';
+function drawChat() {
+  const messages = [...(state.chat || []),...(chatting?.messages || []).filter(message => !(state.chat || []).some(item => item.id === message.id))];
+  const markup = messages.map(messageMarkup).join('') || '<div class="chat-message orbit"><span class="chat-name">ORBIT</span><p class="chat-text">' +
+    (needsProfile() ? '반가워요, ORBIT이에요. 어떤 역량을 키우고 싶은지, 지금 어떤 상태인지, 일주일에 몇 시간 쓸 수 있는지 알려 주시면 맞는 공고부터 찾아볼게요.'
+      : '안녕하세요, ORBIT이에요. 하고 싶은 일을 말해 주시면 오포, 옵시오, 오토와 함께 끝까지 해볼게요.') + '</p></div>';
+  if (chatLog.dataset.rendered !== markup) {
+    const atEnd = chatLog.scrollHeight - chatLog.scrollTop - chatLog.clientHeight < 90;
+    // Keep drafts the user folded or unfolded as they left them.
+    const folds = new Map([...chatLog.querySelectorAll('[data-fold]')].map(item => [item.dataset.fold,item.open]));
+    chatLog.innerHTML = markup;
+    chatLog.dataset.rendered = markup;
+    for (const item of chatLog.querySelectorAll('[data-fold]')) item.open = folds.get(item.dataset.fold) ?? item.open;
+    if (atEnd || lingering) {
+      // Results appear under a desk that is still occupied: keep the desk in view until its owner leaves.
+      const desks = [...chatLog.querySelectorAll('.work-stage')];
+      const desk = desks.at(-1)?.classList.contains('done') ? desks.at(-1) : undefined;
+      lingering = Boolean(desk);
+      chatLog.scrollTop = desk ? desk.offsetTop - chatLog.offsetTop - 46 : chatLog.scrollHeight;
+    }
+    drawDock();
+  }
+  const working = Boolean(chatting) || state.answering;
+  $('#chat-suggestions').innerHTML = messages.length || working ? '' : (needsProfile() ? firstTalk : starters).map(text => say(text,text)).join('');
+  $('#chat-reset').hidden = !messages.length || working;
+  $('#chat-send').hidden = Boolean(chatting);
+  $('#chat-stop').hidden = !chatting;
+  for (const button of chatLog.querySelectorAll('[data-say],[data-card]')) button.disabled = working;
+}
+function drawEverything() {
+  refreshChoices();
+  drawInbox();
+  drawCards();
+  drawArchive();
+  drawRuns();
+  drawChat();
+}
+async function talk(text) {
+  text = text.trim();
+  if (!text || !state || chatting) return;
+  if (state.answering) { status.textContent = '앞의 요청에 답하는 중이에요. 잠시 뒤 다시 보내 주세요.'; return; }
+  const turn = chatting = {controller:new AbortController(),messages:[{id:'sending',role:'user',text},{id:'live',role:'orbit',parts:[],live:true}]};
+  const reply = turn.messages[1];
+  status.textContent = '';
+  chatInput.value = '';
+  fitInput();
+  drawChat();
+  drawAgent();
+  chatLog.scrollTop = chatLog.scrollHeight;
+  // On a narrow screen the menu and ORBIT fill the first view, so go to the conversation itself.
+  const place = innerWidth > 810 ? 0 : $('.orbit-workspace').getBoundingClientRect().top + scrollY - 8;
+  window.scrollTo({top:place,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  let waiting = false;
+  const redraw = () => {
+    if (waiting) return;
+    waiting = true;
+    setTimeout(() => { waiting = false; if (chatting === turn) drawChat(); },60);
+  };
+  const handle = event => {
+    if (event.type === 'user') turn.messages[0] = event.message;
+    else if (event.type === 'part') {
+      reply.parts[event.index] = event.part;
+      if (event.part.type === 'step') {
+        const {id,status:now} = event.part;
+        if (now === 'running') {
+          arrived.clear();
+          arrived.set(id,Infinity);
+          turn.started = Date.now();
+        } else {
+          arrived.set(id,turn.started + STAY);
+          setTimeout(drawChat,Math.max(0,turn.started + STAY - Date.now()) + 20);
+        }
+      }
+      if (event.part.type === 'step' && event.part.status === 'running') state.activeWork = {kind:event.part.kind,title:event.part.title};
+      else if (event.part.type === 'step') state.activeWork = null;
+      // The server has already stored these, so cards must not be compared with the older copy here.
+      if (event.part.type === 'ideas') state.projects[event.part.notice] = {...state.projects[event.part.notice],ideas:event.part.ideas};
+      if (event.part.type === 'draft') state.projects[event.part.notice].draft = {id:event.part.draftId,title:event.part.title,text:event.part.text,saved:false};
+      drawAgent();
+    } else if (event.type === 'token') reply.parts[event.index].text += event.text;
+    else if (event.type === 'done') state = event.state;
+    else if (event.type === 'error') throw new Error(event.error);
+    redraw();
+  };
+  let finished = false;
+  try {
+    const response = await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text}),signal:turn.controller.signal});
+    if (!response.ok) throw new Error((await response.json()).error);
+    const decoder = new TextDecoder();
+    const reader = response.body.getReader();
+    let rest = '';
+    for (;;) {
+      const {value,done} = await reader.read();
+      if (done) break;
+      const lines = (rest + decoder.decode(value,{stream:true})).split('\n');
+      rest = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        finished ||= event.type === 'done';
+        handle(event);
+      }
+    }
+    if (!finished) throw new Error('연결이 끊겼어요. 잠시 뒤 다시 시도해 주세요.');
+  } catch (error) {
+    if (error.name !== 'AbortError') status.textContent = error.message;
+    if (turn.messages[0].id === 'sending' && error.name !== 'AbortError') chatInput.value = text;
+    state.activeWork = null;
+  }
+  chatting = null;
+  // Nobody stays at a desk whose result will never come.
+  for (const [id,until] of arrived) if (until === Infinity) arrived.delete(id);
+  if (!finished) {
+    // Stopped or cut off: the server still records what was done, so wait for its version.
+    state.answering = true;
+    drawChat();
+    await refreshInbox(true);
+  }
+  drawEverything();
+}
+function fitInput() {
+  chatInput.style.height = 'auto';
+  chatInput.style.height = Math.min(chatInput.scrollHeight + 2,160) + 'px';
+}
+$('#chat-form').addEventListener('submit',event => { event.preventDefault(); void talk(chatInput.value); });
+chatInput.addEventListener('input',fitInput);
+chatInput.addEventListener('keydown',event => {
+  // While Korean is being composed, Enter only finishes the syllable.
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void talk(chatInput.value); }
+});
+$('#chat-stop').addEventListener('click',() => chatting?.controller.abort());
+$('#chat-reset').addEventListener('click',async () => {
+  if (await send('chat-reset',{})) { drawChat(); status.textContent = ''; chatInput.focus(); }
+});
 
 function drawInbox() {
   drawAgent();
@@ -210,7 +455,7 @@ function loadStudio(id = studioChoice.value) {
   studioChoice.innerHTML = state.notices.filter(item => visibleInCatalog(item) || state.projects[item.id] || item.id === id)
     .map(item => option(item.id,item.title)).join('');
   if (id) studioChoice.value = id;
-  $('#studio-brief').value = startingBrief || state.projects[studioChoice.value]?.brief || '';
+  $('#studio-brief').value = state.projects[studioChoice.value]?.brief || '';
   $('#studio-demo').checked = state.projects[studioChoice.value]?.demo || false;
   drawStudio();
 }
@@ -252,15 +497,76 @@ function drawStudio() {
     '<h3>' + escape(draft.title) + '</h3><p class="secondary">' + (draft.saved ? '오토가 Orbit Log에 기록했어. 수정한 내용은 다시 저장할 수 있어.' : '오토가 초안을 준비했어. 검토하고 저장하면 Orbit Log에 기록할게.') + '</p>' +
     '<label>제작 초안<textarea id="studio-text" maxlength="12000">' + escape(draft.text) + '</textarea></label>' +
     '<div class="actions"><button type="button" class="primary" id="studio-save">초안 저장</button>' +
-    (draft.saved ? '<a href="/production-export/' + id + '">Markdown 다운로드</a><button type="button" class="text-button" data-jump="portfolio">Orbit Log 보기</button>' : '') + '</div>';
+    (draft.saved ? '<a href="/production-export/' + id + '">Markdown 다운로드</a><button type="button" class="text-button" data-open-item="' + escape(draft.id) + '">자료실에서 보기</button>' : '') + '</div>';
 }
+// ---- 자료실: everything the user saved, in the side menu and on its own page ----
+let libraryKind = '';
+let openedItem = null;
+const kindName = item => ({production:'초안',folio:'포트폴리오'}[item.kind] || '활동 기록');
+const documentMarkup = text => text.split('\n').map(line => {
+  const heading = line.match(/^#{1,4}\s+(.*)/);
+  const bullet = line.match(/^\s*[-*]\s+(.*)/);
+  return heading ? '<h4>' + escape(heading[1]) + '</h4>' : bullet ? '<p class="doc-bullet">' + escape(bullet[1]) + '</p>' : line.trim() ? '<p>' + escape(line) + '</p>' : '';
+}).join('');
 function drawArchive() {
   const items = state.archive || [];
-  $('#archive-count').textContent = items.length + '건';
-  $('#archive-list').innerHTML = items.map(item=>'<details class="archive-item"><summary><span class="persona outo">' + (item.kind === 'production' ? '제작물' : '포트폴리오') +
-    '</span> <strong>' + escape(item.title) + '</strong>' + (item.demo ? ' · 데모' : '') + '</summary><pre>' + escape(item.text) + '</pre></details>').join('') ||
-    '<p class="secondary">오토에게 만든 결과물을 저장하거나 활동 기록을 승인하면 여기에 모입니다.</p>';
+  const put = (element,markup) => { if (element.dataset.rendered !== markup) { element.innerHTML = markup; element.dataset.rendered = markup; } };
+  $('#library-count').textContent = items.length || '';
+  const onPage = !$('#portfolio').hidden;
+  const shown = items.filter(item => !libraryKind || item.kind === libraryKind);
+  const opened = shown.find(item => item.id === openedItem) || shown[0];
+  const row = (item,detail) => '<button type="button" data-open-item="' + escape(item.id) + '" aria-current="' + (onPage && item === opened) + '"><i class="kind ' + escape(item.kind) + '" aria-hidden="true"></i><span><strong>' + escape(item.title) + '</strong><small>' + escape(detail) + '</small></span></button>';
+  put($('#side-library'),items.slice(0,6).map(item => row(item,kindName(item) + (item.at ? ' · ' + fullTime(item.at) : ''))).join('') || '<p>저장한 초안과 활동 기록이 여기에 모여요.</p>');
+  for (const button of document.querySelectorAll('[data-kind]')) button.setAttribute('aria-pressed',button.dataset.kind === libraryKind);
+  put($('#archive-list'),shown.map(item => '<li>' + row(item,[kindName(item),item.at && fullTime(item.at),item.demo && '데모'].filter(Boolean).join(' · ')) + '</li>').join(''));
+  const notice = opened?.kind === 'production' && state.notices.find(item => item.id === opened.notice);
+  put($('#archive-reader'),!opened ? '<div class="library-empty"><h3>' + (items.length ? '이 종류의 자료는 아직 없어요' : '아직 저장한 자료가 없어요') + '</h3><p>홈에서 ORBIT에게 초안을 부탁하고 저장하면 여기에 모여요.</p><button type="button" class="primary" data-jump="home">ORBIT에게 말하기</button></div>' :
+    '<p class="tag">' + kindName(opened) + (opened.at ? ' · ' + fullTime(opened.at) : '') + (opened.demo ? ' · 데모' : '') + '</p><h3>' + escape(opened.title) + '</h3>' +
+    (notice ? '<p class="secondary">' + escape(notice.title) + ' · <a href="' + escape(notice.source) + '" target="_blank" rel="noopener">공식 공고</a></p>' : '') +
+    (opened.folio ? folioTools(opened.folio) + folioFrame(opened.folio) : '<div class="document">' + documentMarkup(opened.text) + '</div>') + '<div class="actions"><button type="button" data-download="' + escape(opened.id) + '">Markdown 다운로드</button></div>');
 }
+function openItem(id) {
+  openedItem = id;
+  libraryKind = '';
+  show('portfolio');
+  drawArchive();
+  window.scrollTo(0,0);
+  $('#archive-reader').focus({preventScroll:true});
+}
+function downloadItem(id) {
+  const item = state.archive.find(entry => entry.id === id);
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([item.text],{type:'text/markdown;charset=utf-8'}));
+  link.download = item.title.replace(/[\\/:*?"<>|]/g,' ').trim().slice(0,80) + '.md';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href),1000);
+}
+function openActivityForm() {
+  $('#activity-box').open = true;
+  $('#activity-box').scrollIntoView({block:'start'});
+}
+// The side menu: a strip of icons until it is opened; on narrow screens it opens from the top bar.
+const narrow = matchMedia('(max-width:810px)');
+function setMenu(open,remember = true) {
+  document.body.classList.toggle('menu-open',open);
+  const label = open ? '메뉴 접기' : '메뉴 펼치기';
+  const toggle = $('#menu-toggle');
+  toggle.setAttribute('aria-expanded',open);
+  toggle.setAttribute('aria-label',label);
+  toggle.title = label;
+  if (remember && !narrow.matches) try { localStorage.setItem('omo-menu',open ? 'open' : 'closed'); } catch { /* storage may be blocked */ }
+}
+function restoreMenu() {
+  let saved;
+  try { saved = localStorage.getItem('omo-menu'); } catch { /* storage may be blocked */ }
+  setMenu(!narrow.matches && saved === 'open',false);
+}
+restoreMenu();
+narrow.addEventListener('change',restoreMenu);
+$('#menu-toggle').addEventListener('click',() => setMenu(!document.body.classList.contains('menu-open')));
+document.addEventListener('keydown',event => {
+  if (event.key === 'Escape' && narrow.matches && document.body.classList.contains('menu-open')) { setMenu(false); $('#menu-toggle').focus(); }
+});
 function drawDraft() {
   drawArchive();
   const id = activity.elements.id.value;
@@ -321,6 +627,41 @@ async function send(path,input) {
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
+  if (button.dataset.ask) { show('home'); window.scrollTo(0,0); void talk(button.dataset.ask); return; }
+  if (button.dataset.viewFolio) { openFolio(button.dataset.viewFolio); return; }
+  if (button.id === 'folio-close') { $('#folio-view').close(); return; }
+  if (Object.hasOwn(button.dataset,'print')) { button.closest('#folio-body,#archive-reader').querySelector('iframe').contentWindow.print(); return; }
+  if (button.dataset.look) {
+    const {folio,look} = button.dataset;
+    send('folio-style',{id:folio,style:look}).then(saved => {
+      if (!saved) return;
+      status.textContent = '';
+      drawEverything();
+      if ($('#folio-view').open) openFolio(folio);
+    });
+    return;
+  }
+  if (button.dataset.say) { void talk(button.dataset.say); return; }
+  if (button.dataset.card) {
+    send('chat-decision',{cardId:button.dataset.card,decision:button.dataset.choice}).then(saved => {
+      if (!saved) return;
+      status.textContent = '';
+      loadActivity();
+      drawEverything();
+    });
+    return;
+  }
+  if (button.dataset.editDraft) {
+    loadStudio(button.dataset.editDraft);
+    show('outo');
+    window.scrollTo(0,0);
+    $('#production-title').focus();
+    return;
+  }
+  if (narrow.matches && button.closest('#side-menu')) setMenu(false);
+  if (button.dataset.openItem) { openItem(button.dataset.openItem); return; }
+  if (button.dataset.download) { downloadItem(button.dataset.download); return; }
+  if (Object.hasOwn(button.dataset,'kind')) { libraryKind = button.dataset.kind; drawArchive(); return; }
   const {tab, review, historical, decision, activity:activityId, studio, idea, start} = button.dataset;
   const destination = tab || button.dataset.jump;
   if (destination === 'profile') {
@@ -343,7 +684,8 @@ document.addEventListener('click', event => {
     }
     show(start === 'idea' ? 'home' : start);
     window.scrollTo(0,0);
-    if (start === 'idea') $('#start-brief').focus();
+    if (start === 'idea') $('#chat-input').focus();
+    if (start === 'portfolio') { drawArchive(); openActivityForm(); }
   }
   if (review) send('review',{id:review,historical:historical === 'true'});
   if (studio) { loadStudio(studio); show('studio'); window.scrollTo(0,0); }
@@ -357,6 +699,8 @@ document.addEventListener('click', event => {
     activity.elements.id.value = activityId;
     loadActivity();
     show('portfolio');
+    drawArchive();
+    openActivityForm();
   }
   if (decision) {
     const id = activity.elements.id.value;
@@ -382,32 +726,8 @@ $('#sample').addEventListener('click',() => {
   activity.elements.demo.checked = true;
   drawDraft();
 });
-$('#start-idea').addEventListener('submit', event => {
-  event.preventDefault();
-  const input = $('#start-brief');
-  const brief = input.value.trim();
-  if (!brief) {
-    input.value = '';
-    input.reportValidity();
-    return;
-  }
-  if (!state) {
-    status.textContent = '공고를 불러오는 중이에요. 잠시 후 다시 시도해 주세요.';
-    return;
-  }
-  startingBrief = brief;
-  show('studio');
-  loadStudio();
-  studioChoice.focus();
-});
-studioChoice.addEventListener('change', () => {
-  if (startingBrief) startingBrief = $('#studio-brief').value;
-  loadStudio();
-});
-$('#studio-generate').addEventListener('click', async () => {
-  const saved = await send('ideas',{id:studioChoice.value,brief:$('#studio-brief').value,demo:$('#studio-demo').checked});
-  if (saved) startingBrief = '';
-});
+studioChoice.addEventListener('change',() => loadStudio());
+$('#studio-generate').addEventListener('click',() => send('ideas',{id:studioChoice.value,brief:$('#studio-brief').value,demo:$('#studio-demo').checked}));
 $('#review-all').addEventListener('click',() => send('review-all',{}));
 $('#recommended-only').addEventListener('change',drawCards);
 $('#goal-only').addEventListener('change',drawCards);
@@ -442,7 +762,10 @@ try {
   $('#mode').textContent = state.live ? 'Deep Agents 실행' : '로컬 데모';
   refreshChoices();
   drawInbox();
+  $('#chat-model-note').textContent = state.live ? ' 대화 내용은 답을 만들기 위해 OpenAI로 전달돼요.' : ' 지금은 로컬 데모라 공고 찾기만 답해요.';
   if (needsProfile()) openProfile(); else show('home');
+  drawChat();
+  chatLog.scrollTop = chatLog.scrollHeight;
   drawCards();
   loadActivity();
   drawRuns();
@@ -452,7 +775,7 @@ try {
 
 
 
-async function refreshInbox() {
+async function refreshInbox(force) {
   if (busy) return;
   const before = state;
   try {
@@ -460,12 +783,9 @@ async function refreshInbox() {
     if (!response.ok) return;
     const next = await response.json();
     if (busy || before !== state) return;
-    if (next.runs.at(-1)?.id === state.runs.at(-1)?.id && next.date === state.date && JSON.stringify(next.officialSources) === JSON.stringify(state.officialSources) && JSON.stringify(next.activeWork) === JSON.stringify(state.activeWork) && next.nextOfficialAt === state.nextOfficialAt) return;
+    if (force !== true && next.chat.at(-1)?.id === state.chat.at(-1)?.id && next.answering === state.answering && next.runs.at(-1)?.id === state.runs.at(-1)?.id && next.date === state.date && JSON.stringify(next.officialSources) === JSON.stringify(state.officialSources) && JSON.stringify(next.activeWork) === JSON.stringify(state.activeWork) && next.nextOfficialAt === state.nextOfficialAt) return;
     state = next;
-    refreshChoices();
-    drawInbox();
-    drawCards();
-    drawRuns();
+    drawEverything();
   } catch {
     // Keep the current view during a transient server restart.
   }

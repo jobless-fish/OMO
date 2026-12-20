@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:net';
 import {test} from 'node:test';
-import {evaluate, experienceSection, inventsPast, notices, plannedHours, today, withoutPastOpening} from './agent.mjs';
+import {evaluate, experienceSection, ignoresRequest, inventsPast, notices, plannedHours, today, withoutPastOpening} from './agent.mjs';
 
 test('공고 목록의 추천 조건과 모집 시점을 처리한다', () => {
   assert.equal(notices.length,14);
@@ -35,6 +35,14 @@ test('모델이 쓴 과거 경험은 걸러내고 승인한 기록만 초안에 
   assert.ok(!inventsPast('공개 데이터로 모델을 만들고 기존 방법과 비교합니다.'));
   assert.equal(experienceSection({title:'교내 해커톤',text:'# 교내 해커톤\n\n## 맡은 역할\n팀장\n\n## 결과\n- 본선 진출'}),
     '## 활용할 경험\n교내 해커톤\n- 팀장\n- 본선 진출\n\n');
+});
+
+test('고쳐 달라는 요청을 무시한 초안을 걸러낸다', () => {
+  const currentDraft = '가'.repeat(100);
+  assert.ok(ignoresRequest(currentDraft,{currentDraft,request:'말투를 부드럽게'}));
+  assert.ok(ignoresRequest('나'.repeat(95),{currentDraft,request:'더 짧게'}));
+  assert.ok(!ignoresRequest('나'.repeat(50),{currentDraft,request:'더 짧게'}));
+  assert.ok(!ignoresRequest('나'.repeat(120),{currentDraft,request:'일정을 자세히'}));
 });
 
 test('첫 주 계획의 시간을 더해 쓸 수 있는 시간과 비교한다', () => {

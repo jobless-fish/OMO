@@ -82,6 +82,8 @@ class Satellite {
   constructor(key, shared) {
     this.mood = SATELLITES[key];
     this.active = false;
+    this.busy = false;                        // at work in the conversation
+    this.lean = 0;                            // tips into the direction of travel
     this.time = Math.random() * 6;
     this.hopTime = null;
     this.eyes = blinker(1.5 + Math.random() * 3);
@@ -138,13 +140,21 @@ class Satellite {
       }
       if (t === 1) this.hopTime = null;
     }
+    if (this.busy && !calm) {
+      // Eyes on the desk beside it, ring turning, a small nod in time with the work.
+      this.lookTarget.set(0.75 + Math.sin(this.time * 1.7) * 0.25, 0.35 + Math.sin(this.time * 2.9) * 0.25);
+      if (this.hopTime === null) {
+        this.orbit.rotation.y = -this.time * 2.6;
+        lift = Math.abs(Math.sin(this.time * 3.4)) * 0.035;
+      }
+    }
     const follow = calm ? 0 : 1;
     this.look.x = THREE.MathUtils.damp(this.look.x, this.lookTarget.x * follow, 5, dt);
     this.look.y = THREE.MathUtils.damp(this.look.y, this.lookTarget.y * follow, 5, dt);
     const beat = this.time * tempo;
     this.rig.position.y = lift;
     this.rig.rotation.set(this.look.y * 0.08, this.look.x * 0.32,
-      (calm ? 0 : Math.sin(beat) * sway) - this.look.x * 0.04);
+      (calm ? 0 : Math.sin(beat) * sway) - this.look.x * 0.04 + this.lean);
   }
 
   beforeRender() {
@@ -317,7 +327,7 @@ export class Satellites {
     this.abort = new AbortController();
     window.addEventListener('pointermove', (e) => {
       for (const { canvas, satellite, seen } of this.cast) {
-        if (!seen) continue;
+        if (!seen || satellite.busy) continue;
         const box = canvas.getBoundingClientRect();
         satellite.lookTarget.set(
           THREE.MathUtils.clamp((e.clientX - box.left - box.width / 2) / 420, -1, 1),
@@ -353,7 +363,7 @@ export class Satellites {
   }
 
   #draw({ canvas, ctx, satellite }) {
-    const ratio = Math.min(window.devicePixelRatio, 2);
+    const ratio = Math.min(window.devicePixelRatio, 2) * 1.5;   // stays sharp when shown larger at work
     const w = Math.round(canvas.clientWidth * ratio);
     const h = Math.round(canvas.clientHeight * ratio);
     if (!w || !h) return;
@@ -364,11 +374,11 @@ export class Satellites {
     const size = this.renderer.getSize(new THREE.Vector2());
     if (size.x !== w || size.y !== h) this.renderer.setSize(w, h, false);
 
-    // Portrait framing: the body runs out of the bottom edge, the ring fits the width.
+    // Full figure: from just under the feet to the top of the highest hop, and the ring's width.
     const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const half = Math.max(0.64, 0.735 / (w / h));
+    const half = Math.max(0.97, 0.86 / (w / h));
     const distance = half / tan + 0.35;
-    const top = 1.82;
+    const top = 1.84;
     this.camera.aspect = w / h;
     this.camera.position.set(0, top - half + distance * 0.07, distance);
     this.camera.lookAt(0, top - half, 0);

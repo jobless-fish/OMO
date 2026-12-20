@@ -6,9 +6,11 @@
  * #official-sources) and makes no requests of its own:
  *   - ORBIT, the core, floats in #orbit-visual and briefs on the whole system
  *   - Oppo, Obsio and Outo take the .orbit-face slots; their visors mirror the page
+ *   - while #chat-log shows a .work-spot, its character goes there to work
  */
 import { OrbitCore } from './orbit-core.js';
 import { Satellites } from './satellites.js';
+import { startWorkStage } from './work-stage.js';
 import css from './orbit-scene.css?inline';
 
 const $ = (selector) => document.querySelector(selector);
@@ -98,6 +100,8 @@ function startSatellites() {
     new MutationObserver(follow).observe(step, { attributes: true, attributeFilter: ['class'] });
   }
   follow();
+  const log = $('#chat-log');
+  if (log) startWorkStage(trio, log);
 }
 
 if (intro && host) {

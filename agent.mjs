@@ -101,6 +101,10 @@ export const plannedHours = text => {
   return plan.split('\n').filter(line => !/총|합계/.test(line))
     .reduce((sum,line) => sum + Number(line.match(/(\d+(?:\.\d+)?)\s*시간/)?.[1] || 0) + Number(line.match(/(\d+)\s*분(?!석|야|류|배|과|리)/)?.[1] || 0) / 60,0);
 };
+// A revision that comes back unchanged, or no shorter when asked to shorten, did not do what the user asked.
+const asksShorter = request => /짧|줄여|줄이|간결|간단|요약/.test(request);
+export const ignoresRequest = (text,{currentDraft,request}) => text.trim() === currentDraft.trim() ||
+  (asksShorter(request) && text.length > currentDraft.length * .8);
 const pastCorrection = '\n\n이전 시도는 사용자의 과거 경험을 문장으로 썼습니다. 경험은 앱이 따로 표시하므로 과거에 한 일이나 겪은 일을 언급하지 말고 이번에 할 일만 쓰세요.';
 
 export async function useDeepAgent(kind, notice, context) {
@@ -156,8 +160,10 @@ export async function useDeepAgent(kind, notice, context) {
   });
   const task = ideas
     ? '공고와 사용자 역량을 연결해 서로 다른 아이디어 2개를 제안하세요. brief가 있으면 두 아이디어 모두 그 분야와 규모를 따르고, 접근 방법이나 만들 결과물을 다르게 하세요. title은 짧은 제목, pitch는 무엇을 어떤 자료와 방법으로 만들지, fit은 공고 원문에서 확인한 연결 근거, deliverable은 만들 결과물 하나입니다. fit에는 사용자의 경험이나 강점을 쓰지 마세요. experiences는 사용자가 실제로 한 활동이고, unfinishedDrafts는 저장만 하고 아직 실행하지 않은 계획입니다. unfinishedDrafts를 참여 경험, 이력, 역량으로 표현하지 말고 이어서 발전시킬 재료로만 쓰세요. ' + (context.experiences?.length ? 'experiences의 활동 이름에 드러난 주제를 첫 번째 아이디어의 주제로 삼으세요. 예를 들어 활동이 청소년 독서 캠프라면 청소년의 독서를 돕는 아이디어입니다. 두 번째 아이디어는 사용자가 맡았던 것과 같은 역할을 하는 사람을 돕는 것으로 정하세요. title과 pitch만 읽어도 어떤 사람의 어떤 일을 돕는지 드러나야 합니다. ' : '') + '실제로 이어받은 아이디어에만 experienceRef에 그 id를 넣고, experienceUse에는 이 아이디어의 어느 작업에 쓰는지 한 문장으로 쓰세요. 예: 대상 이용자를 정하고 일정을 관리하는 데 씁니다. title, pitch, fit, experienceUse에는 사용자가 과거에 한 일이나 겪은 일을 쓰지 마세요. 활동 이름과 기록은 앱이 따로 표시합니다. 이어받지 않으면 두 필드를 빈 문자열로 두세요. opportunity는 오포가 넘긴 판단입니다. 공모전이면 작품 제안으로, 모집형 활동이면 지원 또는 활동 제안으로 만드세요. 공고에 없는 형식을 제출 요건이라고 단정하지 마세요.'
+    : kind === 'production' && context.currentDraft
+      ? 'read_context의 currentDraft는 이미 쓴 초안이고, request는 사용자가 고쳐 달라고 한 점입니다. request대로 currentDraft를 실제로 고쳐 쓴 전체 본문을 Markdown으로 내세요. 원문을 그대로 돌려주지 마세요.' + (asksShorter(context.request) ? ' 지금 본문은 ' + context.currentDraft.length + '자입니다. 항목마다 핵심 한두 줄만 남기고 나머지 문장은 지워 전체를 ' + Math.round(context.currentDraft.length * .6) + '자 이내로 줄이세요.' : '') + ' request가 건드리지 않은 내용과 공식 공고 주소는 유지하고, 첫 주에 할 일의 시간 합계는 profile.hours를 넘기지 마세요. 모르는 값은 지어내지 말고 [확인 필요]로 표시하고, 사용자가 과거에 한 일은 쓰지 마세요.'
     : kind === 'production'
-      ? '선택한 idea를 바탕으로 사용자가 바로 고쳐 쓸 한국어 Markdown 초안을 쓰세요. 공고 개요, 참가 자격, 일정을 요약해 옮기지 마세요. 대회나 공모전이면 제안서로 쓰고 ## 풀 문제, ## 사용할 자료, ## 방법, ## 결과를 확인할 기준, ## 첫 주에 할 일, ## 확인할 사항 순서로 구성하세요. 첫 주에 할 일은 profile.hours 시간 안에 끝낼 수 있게 시간을 나눠 적으세요. 모집형 활동이면 지원 문단과 활동 기획안을, 글쓰기나 영상이면 실제 본문이나 장면·대사 초안을 쓰고 끝에 ## 확인할 사항을 두세요. 각 항목은 이 아이디어에만 맞는 구체적인 문장으로 쓰고, 자료 이름이나 수치처럼 모르는 값은 지어내지 말고 [확인 필요]로 표시하세요. 사용자가 과거에 한 일, 경험, 이력은 쓰지 말고 이번에 할 일만 쓰세요. 프로필에 없는 신분도 쓰지 마세요. 마지막 줄에 공식 공고 주소를 적으세요.'
+      ? '선택한 idea를 바탕으로 사용자가 바로 고쳐 쓸 한국어 Markdown 초안을 쓰세요. 공고 개요, 참가 자격, 일정을 요약해 옮기지 마세요. 대회나 공모전이면 제안서로 쓰고 ## 풀 문제, ## 사용할 자료, ## 방법, ## 결과를 확인할 기준, ## 첫 주에 할 일, ## 확인할 사항 순서로 구성하세요. 첫 주에 할 일은 profile.hours 시간 안에 끝낼 수 있게 시간을 나눠 적으세요. 모집형 활동이면 지원 문단과 활동 기획안을, 글쓰기나 영상이면 실제 본문이나 장면·대사 초안을 쓰고 끝에 ## 확인할 사항을 두세요. 각 항목은 이 아이디어에만 맞는 구체적인 문장으로 쓰고, 자료 이름이나 수치처럼 모르는 값은 지어내지 말고 [확인 필요]로 표시하세요. 사용자가 과거에 한 일, 경험, 이력은 쓰지 말고 이번에 할 일만 쓰세요. 프로필에 없는 신분도 쓰지 마세요. 마지막 줄에 공식 공고 주소를 적으세요.' + (context.request ? ' request는 사용자가 이번에 요구한 분량, 말투, 고칠 점입니다. 위의 사실 확인 원칙을 지키는 범위에서 따르세요.' : '')
       : kind === 'portfolio'
     ? '활동 기록으로 Markdown 포트폴리오 초안을 작성하세요. 맡은 역할, 내가 한 일, 확인된 결과, 근거 순서로 구성하세요. 기록에 적힌 사실만 쓰고 규모, 기간, 기술, 성과를 추가하지 마세요. 첫 줄 제목은 활동 이름입니다.'
     : passive
@@ -203,6 +209,10 @@ export async function useDeepAgent(kind, notice, context) {
     }
     if (kind === 'production' && inventsPast(resultData.text)) {
       correction = pastCorrection;
+      continue;
+    }
+    if (kind === 'production' && context.currentDraft && ignoresRequest(resultData.text,context)) {
+      correction = '\n\n이전 시도는 ' + resultData.text.length + '자로, currentDraft와 거의 같았습니다. 문장을 과감히 고쳐 request를 분명히 반영하세요.';
       continue;
     }
     if (kind === 'production' && plannedHours(resultData.text) > context.profile.hours) {

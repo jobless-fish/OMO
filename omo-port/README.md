@@ -18,7 +18,8 @@
 | `#orbit-visual`, `#orbit-canvas` | ORBIT이 그려지는 자리 |
 | `#intro[data-orbit]` (`idle`/`oppo`/`obsio`/`outo`) | 브리핑 문장, ORBIT 반응 |
 | `#agent-live`, `#recommendation-count`, `#official-sources` | 브리핑 내용 |
-| `.orbit-step.oppo/.obsio/.outo`의 `.orbit-face`, `is-active` | 세 위성의 자리와 활성 표시 |
+| `.orbit-step.oppo/.obsio/.outo`의 `.orbit-face`, `is-active` | 세 위성의 대기석과 활성 표시 |
+| `#chat-log` 안의 `.work-spot[data-worker]` | 이 자리가 생기면 해당 위성이 가서 일하고, 사라지면 대기석으로 돌아옴 |
 
 이 이름들을 바꾸면 해당 기능이 멈춥니다.
 
