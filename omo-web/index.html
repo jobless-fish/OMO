@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One More Orbit</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink: #F5F5F7; --muted: #C3C4CE; color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    height: 100dvh; min-height: 480px; display: grid; grid-template-rows: auto 1fr auto auto;
+    background: linear-gradient(#3A3B43, #5A5B65);
+    color: var(--ink); font-family: Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    word-break: keep-all;
+  }
+  h1 { padding: 24px 28px 0; font-size: 17px; font-weight: 600; }
+  #stage { min-height: 0; min-width: 0; overflow: hidden; }
+  #line {
+    justify-self: center; max-width: 34em; min-height: 4em; padding: 8px 24px; border: 0;
+    background: none; color: inherit; font: inherit; font-size: clamp(17px, 2vw, 21px);
+    font-weight: 600; line-height: 1.5; text-wrap: balance; cursor: pointer;
+  }
+  #line:focus-visible { outline: 2px solid var(--ink); border-radius: 8px; }
+  footer { padding: 12px 24px 28px; text-align: center; font-size: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <h1>One More Orbit</h1>
+  <div id="stage"></div>
+  <button id="line" type="button" aria-live="polite"></button>
+  <footer>오포, 옵시오, 오토 위성은 Coming Soon</footer>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

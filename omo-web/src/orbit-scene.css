@@ -1,0 +1,50 @@
+/* ORBIT, at the top of the home screen */
+.intro .orbit-visual { display: none; }
+.intro[data-view="home"] .orbit-visual {
+  display: block; position: relative; flex: 0 0 clamp(250px, 32vw, 400px); height: 320px;
+  margin: -18px -14px -18px 0; pointer-events: auto;
+}
+.intro .orbit-visual #orbit-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.intro .orbit-visual[data-renderer="webgl"] .orbit-fallback { display: none; }
+/* The drawn rings and dots would cross the real ring and the text. */
+.intro[data-view="home"]::before, .intro[data-view="home"]::after,
+.intro[data-view="home"] #agent-live::after { content: none; }
+
+#orbit-briefing { margin-top: 20px; max-width: 34em; word-break: keep-all; overflow-wrap: anywhere; }
+#orbit-briefing span { font-size: 12px; font-weight: 700; color: #d3c6fa; }
+#orbit-briefing p { margin: 4px 0 0; font-size: 14px; color: #e0d9f0; }
+#orbit-briefing p:first-of-type { font-size: 17px; font-weight: 700; line-height: 1.5; color: #fff; }
+.intro:not([data-view="home"]) #orbit-briefing { display: none; }
+/* The briefing says the same thing; keep the status for screen readers. */
+.intro[data-view="home"] #orbit-briefing:not([hidden]) ~ #agent-live {
+  position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Oppo, Obsio and Outo */
+.orbit-route[data-renderer="webgl"] .orbit-step {
+  padding: 0; gap: 0; overflow: hidden; align-items: stretch;
+}
+.orbit-route[data-renderer="webgl"] .orbit-step .orbit-face {
+  display: block; flex: 0 0 170px; width: 170px; height: 166px; min-height: 0; padding: 0;
+  border: 0; border-radius: 0; background: none;
+}
+.orbit-route[data-renderer="webgl"] .orbit-step > span + span {
+  align-content: center; padding: 12px 14px 12px 4px; text-align: left; word-break: keep-all;
+}
+.orbit-route[data-renderer="webgl"] .orbit-step strong { font-size: 15px; }
+.orbit-route[data-renderer="webgl"] .orbit-step small { font-size: 12px; }
+.orbit-route .orbit-step.is-active { border-color: var(--phase); box-shadow: 0 0 0 1px var(--phase); }
+
+@media (max-width: 1180px) and (min-width: 536px) {
+  .orbit-route[data-renderer="webgl"] .orbit-step { flex-direction: column; }
+  .orbit-route[data-renderer="webgl"] .orbit-step .orbit-face { flex: 0 0 150px; width: 100%;
+    -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent);
+  }
+  .orbit-route[data-renderer="webgl"] .orbit-step > span + span { padding: 0 12px 14px; text-align: center; }
+}
+@media (max-width: 535px) {
+  .intro[data-view="home"] .orbit-visual {
+    order: -1; flex: 0 0 240px; width: 100%; height: 240px; margin: -8px 0 -10px;
+  }
+}
