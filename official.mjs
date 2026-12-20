@@ -151,13 +151,22 @@ function eligibilityExcerpt(body) {
   return [...new Set(relevant)].join(' ').slice(0,900);
 }
 
+// Some AIFactory contests state who may enter only in the sign-up form that ships with the page.
+function signupEligibility(html) {
+  const form = html.match(/\\"form\\":\{\\"description\\":\\"([\s\S]*?)\\",\\"topImage/)?.[1];
+  if (!form) return '';
+  const $ = load(form.replace(/\\u003c/g,'<').replace(/\\u003e/g,'>').replace(/\\u0026/g,'&'));
+  const lines = $('p').toArray().map(item => compact($(item).text()));
+  return lines.find(line => /^참가\s*(?:대상|자격)\s*[:：]\s*\S/.test(line))?.slice(0,300) || '';
+}
+
 export function readOfficial(source,entry,html) {
   const $ = readHtml(html);
   let title, organization, summary, eligibility, range, activity, field, conflict, activityText = '';
   if (source.id === 'aifactory') {
     title = compact($('h1').first().text());
     const heading = $('h2,h3').filter((_,el) => compact($(el).text()) === '참가 자격').first();
-    eligibility = compact(heading.parent().next('.rich-text-root').text());
+    eligibility = compact(heading.parent().next('.rich-text-root').text()) || signupEligibility(html);
     const periodLabel = $('div').filter((_,el) => !$(el).children().length && compact($(el).text()) === '참가 접수').first();
     range = compact(periodLabel.next().text());
     const introduction = $('h2,h3').filter((_,el) => compact($(el).text()) === '소개').last();
@@ -166,7 +175,9 @@ export function readOfficial(source,entry,html) {
     // Pages open with sign-up and briefing announcements; the activity starts at the overview.
     activity = compact(activityText.slice(Math.max(0,activityText.search(/(?:경진)?대회\s*(?:개요|주제)(?!와|,)/)))).slice(0,900);
     field = 'IT·해커톤';
-    conflict = /LangChain Personal Agent Hackathon/.test(title) && dates(summary).at(-1)?.day !== dates(range).at(-1)?.day;
+    const stated = activityText.match(/일시\s*[:：]([^\n]+)/)?.[1];
+    const statedEnd = stated && registrationDates(stated)[1]?.day;
+    conflict = statedEnd && statedEnd !== dates(range).at(-1)?.day;
   } else if (source.id === 'culture') {
     const body = $('.cs-view .dbdata').first().text();
     title = compact($('.cs-view h3').first().text());

@@ -106,14 +106,14 @@ function drawAgent() {
   const lastOutput = archive.find(item=>item.kind === 'production');
   if (latest.length) summaries.push(['공고를 자동으로 확인했어요',latest.length + '건 검토 · ' + muted + '건은 알림 없이 기록',fullTime(latest.at(-1).at),'수집']);
   if (lastModel) {
-    const subject = state.notices.find(item => item.id === lastModel.notice)?.title || '공고';
+    const subject = state.notices.find(item => item.id === lastModel.notice)?.title || lastModel.title || '공고';
     const action = ({portfolio:'활동 기록으로 초안을 작성했어요',ideas:'공고에 맞는 아이디어를 준비했어요',production:'선택한 아이디어의 제작 초안을 작성했어요'}[lastModel.kind] || '공고와 프로필을 읽었어요');
     const previous = lastModel.context?.profile && JSON.stringify(lastModel.context.profile) !== JSON.stringify(state.profile);
     summaries.push([action, subject + ' · ' + (previous ? '이전 프로필 · ' : '') + (lastModel.calls || []).join(', '),fullTime(lastModel.at),'Deep Agents',lastModel]);
   }
   if (lastOutput) summaries.push(['오토가 Orbit Log에 기록했어요',lastOutput.title,lastOutput.at ? fullTime(lastOutput.at) : '','승인']);
   const approval = [...state.runs].reverse().find(run=>run.status === 'approved');
-  if (approval) summaries.push(['승인된 포트폴리오가 있어요',(state.notices.find(item=>item.id === approval.notice)?.title || '활동') + (approval.demo ? ' · 데모 기록' : ''),fullTime(approval.at),'승인']);
+  if (approval) summaries.push(['승인된 포트폴리오가 있어요',(state.notices.find(item=>item.id === approval.notice)?.title || approval.title || '활동') + (approval.demo ? ' · 데모 기록' : ''),fullTime(approval.at),'승인']);
   const activityMarkup = summaries.map(([title,description,time,kind,run]) => {
     const evidence = run ? '<details class="trace-summary"><summary>판단 근거 보기</summary><p><strong>' + escape(labels[run.status]) + '</strong> · ' + escape(run.reason || '공식 공고와 작업 맥락을 조회했습니다.') + '</p>' +
       (run.evidenceQuote ? '<blockquote>' + escape(run.evidenceQuote) + '</blockquote>' : '') +
@@ -164,7 +164,7 @@ function refreshChoices() {
   const selectedActivity = activityChoice.value;
   activityChoice.innerHTML = state.notices
     .filter(item => visibleInCatalog(item) || state.drafts[item.id] || item.id === selectedActivity)
-    .map(item => option(item.id,item.title)).join('');
+    .concat(state.activities || []).map(item => option(item.id,item.title)).join('') + option('own','목록에 없는 활동 직접 입력');
   if (selectedActivity) activityChoice.value = selectedActivity;
   const field = $('#filter');
   const selectedField = field.value;
@@ -245,7 +245,7 @@ function drawStudio() {
   $('#studio-source').innerHTML = notice ? '<a href="' + escape(notice.source) + '" target="_blank" rel="noopener">공식 공고 보기</a>' : '';
   $('#studio-ideas').innerHTML = (project?.ideas || []).slice(0,2).map(idea =>
     '<article class="idea-card"><h3>' + escape(idea.title) + '</h3><p>' + escape(idea.pitch) + '</p><dl><dt>공고와 연결</dt><dd>' + escape(idea.fit) +
-    '</dd><dt>만들 결과물</dt><dd>' + escape(idea.deliverable) + '</dd>' + (idea.experience ? '<dt>연결한 Orbit Log</dt><dd>' + escape(idea.experience.title) + '</dd>' : '') + '</dl><button type="button" data-idea="' + idea.id +
+    '</dd><dt>만들 결과물</dt><dd>' + escape(idea.deliverable) + '</dd>' + (idea.experience ? '<dt>활용한 경험</dt><dd>' + escape(idea.experience.title) + (idea.experience.use ? '<br>' + escape(idea.experience.use) : '') + '</dd>' : '') + '</dl><button type="button" data-idea="' + idea.id +
     '">오토에게 넘기기</button></article>').join('');
   const draft = project?.draft;
   $('#studio-draft').innerHTML = !draft ? '<div class="inbox-empty"><p>아이디어를 고르면 제출물에 활용할 초안과 제작 순서를 준비합니다.</p></div>' :
@@ -277,7 +277,7 @@ function drawRuns() {
   const total = measured.reduce((sum,{usage}) => ({input:sum.input + usage.input,output:sum.output + usage.output}),{input:0,output:0});
   $('#usage').textContent = measured.length ? '사용량을 기록한 모델 작업 ' + measured.length + '건 · ' + tokens(total) : '';
   $('#history').innerHTML = [...state.runs].reverse().map(run => {
-    const title = state.notices.find(item => item.id === run.notice)?.title || run.file;
+    const title = state.notices.find(item => item.id === run.notice)?.title || run.title || run.file;
     return `<details class="run"><summary>${labels[run.status]} · ${escape(title)} · ${escape(run.reason || (run.kind === 'decision' ? '사용자 결정' : '초안 작성'))}${run.usage ? ' · ' + tokens(run.usage) : ''}</summary><pre>${escape(JSON.stringify(run,null,2))}</pre></details>`;
   }).join('') || '<p>아직 실행 기록이 없습니다.</p>';
 }
@@ -364,6 +364,9 @@ document.addEventListener('click', event => {
   }
 });
 function loadActivity() {
+  const own = activity.elements.id.value === 'own';
+  $('#own-title').hidden = !own;
+  activity.elements.title.required = own;
   const draft = state.drafts[activity.elements.id.value];
   for (const key of ['role','work','result','evidence']) activity.elements[key].value = draft?.record[key] || '';
   activity.elements.demo.checked = draft?.demo || false;
@@ -371,6 +374,7 @@ function loadActivity() {
 }
 $('#sample').addEventListener('click',() => {
   activity.elements.id.value = 'festival';
+  loadActivity();
   activity.elements.role.value = '체험 프로그램 기획 참여';
   activity.elements.work.value = '참가자 동선 초안을 작성해 기획 회의에 제안했습니다.';
   activity.elements.result.value = '회의에서 공유한 동선 초안 한 장을 완성했습니다.';
@@ -419,9 +423,14 @@ profile.addEventListener('submit',async event => {
   } else show('home');
   window.scrollTo(0,0);
 });
-activity.addEventListener('submit',event => {
+activity.addEventListener('submit',async event => {
   event.preventDefault();
-  send('draft',{...Object.fromEntries(new FormData(activity)),demo:activity.elements.demo.checked});
+  const own = activity.elements.id.value === 'own';
+  if (!await send('draft',{...Object.fromEntries(new FormData(activity)),demo:activity.elements.demo.checked}) || !own) return;
+  refreshChoices();
+  activity.elements.id.value = state.activities.at(-1).id;
+  activity.elements.title.value = '';
+  loadActivity();
 });
 activity.elements.id.addEventListener('change',loadActivity);
 $('#filter').addEventListener('change',drawCards);

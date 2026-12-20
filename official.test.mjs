@@ -132,3 +132,21 @@ test('누구나 참여할 수 있는 대회도 팀 대표 조건을 확인한 �
   const research = {...notice,eligibility:leader + '트랙2 팀빌딩: 도메인 연구자-AI 전문가 간 팀을 구성하여 지원하는 것이 원칙'};
   assert.match(evaluate(research,student,date).reason,/도메인 연구 경력/);
 });
+
+test('본문에 자격이 없으면 참가 신청서의 참가 대상과 바뀐 마감을 읽는다', () => {
+  const source = officialSources.find(item => item.id === 'aifactory');
+  const page = (target,end) => '<h1>에이전트 해커톤</h1><div><div>참가 접수</div><div>2026.12.01 23:17 ~ 2026.12.22 20:00</div></div>' +
+    '<div><h2>소개</h2></div><div class="rich-text-root"><p>대회 개요</p><p>AI 에이전트를 개발합니다.</p><p>일시: 2026.12.07(월) 20:00 ~ ' + end + '(화) 20:00 제출 마감</p></div>' +
+    '<script>push("\\"form\\":{\\"description\\":\\"\\u003cp\\u003e참가 대상: ' + target + '\\u003c/p\\u003e\\u003cp\\u003e주최: 기관\\u003c/p\\u003e\\",\\"topImage\\":null")</script>';
+  const open = readOfficial(source,{url:'https://aifactory.space/ko/competitions/1'},page('AI 에이전트 개발에 관심 있는 누구나 (개인 또는 팀)','12.22'));
+  assert.equal(open.eligibility,'참가 대상: AI 에이전트 개발에 관심 있는 누구나 (개인 또는 팀)');
+  assert.ok(!open.scheduleConflict);
+  const trainee = {goal:'개발',role:'교육생',hours:4};
+  assert.equal(evaluate(open,trainee,'2026-12-20').status,'recommended');
+  const limited = readOfficial(source,{url:'https://aifactory.space/ko/competitions/2'},page('개발에 관심 있는 대학생 누구나','12.22'));
+  assert.equal(evaluate(limited,trainee,'2026-12-20').status,'hold');
+  const group = readOfficial(source,{url:'https://aifactory.space/ko/competitions/3'},page('서울 거주 청년 중 개발에 관심 있는 누구나','12.22'));
+  assert.equal(evaluate(group,trainee,'2026-12-20').status,'hold');
+  const conflict = readOfficial(source,{url:'https://aifactory.space/ko/competitions/4'},page('개발에 관심 있는 누구나','12.21'));
+  assert.equal(conflict.scheduleConflict,true);
+});

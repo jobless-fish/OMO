@@ -30,7 +30,7 @@
   <form id="profile" class="panel setup-form">
     <fieldset><legend>어떤 역량을 키우고 싶으세요?</legend><div id="goal-choices" class="choices"></div></fieldset>
     <div class="setup-row">
-      <label>현재 상태<select name="role" required><option value="">선택해 주세요</option><option>대학생</option><option>대학원생</option><option>직장인</option><option>기타</option></select></label>
+      <label>현재 상태<select name="role" required><option value="">선택해 주세요</option><option>대학생</option><option>대학원생</option><option>교육생</option><option>직장인</option><option>기타</option></select></label>
       <label>일주일에 쓸 수 있는 시간<input type="number" name="hours" min="1" max="168" step="any" required placeholder="예: 4"></label>
     </div>
     <fieldset><legend>지원 자격 확인 <small>선택</small></legend>
@@ -126,7 +126,7 @@
 <section id="portfolio" hidden>
 <section class="panel orbit-log" aria-labelledby="orbit-log-title"><div class="panel-heading"><h2 id="orbit-log-title"><span class="persona outo">OutO</span> 내 Orbit Log</h2><span id="archive-count" class="count"></span></div><div id="archive-list"></div></section>
 <div class="portfolio-layout">
-<form id="activity" class="panel"><h2>활동 기록</h2><label>참여한 활동<select name="id"></select></label><label>맡은 역할<input name="role" required maxlength="1000"></label><label>내가 한 일<textarea name="work" required maxlength="1000"></textarea></label><label>확인한 결과<textarea name="result" required maxlength="1000"></textarea></label><label>근거<textarea name="evidence" required maxlength="1000" placeholder="회의록, 작업 파일 이름, 결과물 링크"></textarea></label><label class="inline"><input name="demo" type="checkbox"> 데모용 활동 기록</label><div class="actions"><button type="button" id="sample">데모 기록 불러오기</button><button class="primary">초안 작성</button></div></form>
+<form id="activity" class="panel"><h2>활동 기록</h2><label>참여한 활동<select name="id"></select></label><label id="own-title" hidden>활동 이름<input name="title" maxlength="150" placeholder="예: 교내 해커톤"></label><label>맡은 역할<input name="role" required maxlength="1000"></label><label>내가 한 일<textarea name="work" required maxlength="1000"></textarea></label><label>확인한 결과<textarea name="result" required maxlength="1000"></textarea></label><label>근거<textarea name="evidence" required maxlength="1000" placeholder="회의록, 수료증, 작업 파일 이름, 결과물 링크"></textarea></label><label class="inline"><input name="demo" type="checkbox"> 데모용 활동 기록</label><div class="actions"><button type="button" id="sample">데모 기록 불러오기</button><button class="primary">초안 작성</button></div></form>
 <div id="draft" class="panel"></div>
 </div>
 </section>

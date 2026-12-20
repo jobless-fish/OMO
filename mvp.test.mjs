@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:net';
 import {test} from 'node:test';
-import {evaluate, notices, today} from './agent.mjs';
+import {evaluate, experienceSection, inventsPast, notices, plannedHours, today, withoutPastOpening} from './agent.mjs';
 
 test('공고 목록의 추천 조건과 모집 시점을 처리한다', () => {
   assert.equal(notices.length,14);
@@ -25,6 +25,21 @@ test('공고 목록의 추천 조건과 모집 시점을 처리한다', () => {
   assert.equal(evaluate(design,{...profile,goal:'디자인'},'2026-12-20').status,'hold');
   const mentor = notices.find(notice => notice.id === 'mentor');
   assert.match(evaluate(mentor,{...profile,goal:'교육'},'2026-12-20').reason,/대학생/);
+});
+
+test('모델이 쓴 과거 경험은 걸러내고 승인한 기록만 초안에 넣는다', () => {
+  assert.ok(inventsPast('팀장으로서 의사소통에 어려움을 경험한 점에서 출발합니다.'));
+  assert.ok(inventsPast('이전 대학 프로젝트에서 사용한 AI 모델 개발 경험을 바탕으로 만듭니다.'));
+  assert.equal(withoutPastOpening('팀장 경험을 바탕으로, 상인을 돕는 도구를 만듭니다.'),'상인을 돕는 도구를 만듭니다.');
+  assert.ok(!inventsPast('야간 상인은 행사 정보를 찾는 데 어려움을 겪고 있습니다.'));
+  assert.ok(!inventsPast('공개 데이터로 모델을 만들고 기존 방법과 비교합니다.'));
+  assert.equal(experienceSection({title:'교내 해커톤',text:'# 교내 해커톤\n\n## 맡은 역할\n팀장\n\n## 결과\n- 본선 진출'}),
+    '## 활용할 경험\n교내 해커톤\n- 팀장\n- 본선 진출\n\n');
+});
+
+test('첫 주 계획의 시간을 더해 쓸 수 있는 시간과 비교한다', () => {
+  assert.equal(plannedHours('## 첫 주에 할 일 (총 4시간)\n- 조사 (2시간)\n- 설계 1시간\n- 30분 정리\n\n## 확인할 사항\n- 24시간 운영'),3.5);
+  assert.equal(plannedHours('## 방법\n- 8시간 학습'),0);
 });
 
 test('과거 공고, 중복, 목표 변경, 초안 거절과 승인, 재시작을 재현한다', async () => {
@@ -93,6 +108,16 @@ test('과거 공고, 중복, 목표 변경, 초안 거절과 승인, 재시작�
     const runs = await (await get('/api/records')).json();
     assert.ok(runs.length >= 5);
     assert.ok(runs.some(run => run.status === 'rejected'));
+    state = await send('draft',{...record,id:'own',title:'교내 해커톤',demo:false});
+    const own = state.activities.at(-1);
+    assert.equal(own.title,'교내 해커톤');
+    assert.ok(!state.notices.some(item => item.id === own.id));
+    assert.equal((await get('/export/' + own.id)).status,404);
+    state = await send('decision',{id:own.id,draftId:state.drafts[own.id].id,decision:'approve',text:'팀장으로 기획'});
+    assert.equal((await get('/export/' + own.id)).status,200);
+    assert.equal(state.archive.find(item => item.notice === own.id).title,'교내 해커톤');
+    const untitled = await fetch(origin + '/api/draft',{method:'POST',body:JSON.stringify({...record,id:'own',title:' '})});
+    assert.equal(untitled.status,400);
     state = await send('review-all',{});
     const batch = state.runs.slice(-notices.length);
     assert.equal(new Set(batch.map(run => run.notice)).size,notices.length);
