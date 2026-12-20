@@ -63,6 +63,7 @@ test('과거 공고, 중복, 목표 변경, 초안 거절과 승인, 재시작�
     assert.match(await (await get('/')).text(),/One More Orbit/);
     assert.equal((await get('/app.js')).status,200);
     assert.equal((await get('/style.css')).status,200);
+    assert.equal((await (await get('/api/state')).json()).profileReady,false);
     const event = {id:'festival',historical:true};
     let state = await send('review',{id:'festival'});
     assert.equal(state.cards.festival.status,'closed');
@@ -71,7 +72,9 @@ test('과거 공고, 중복, 목표 변경, 초안 거절과 승인, 재시작�
     state = await send('review',event);
     assert.equal(state.runs.at(-1).status,'silent');
     assert.equal(state.cards.festival.status,'recommended');
-    await send('profile',{goal:'글쓰기',role:'기타',hours:4});
+    assert.equal(state.profileReady,false);
+    state = await send('profile',{goal:'글쓰기',role:'기타',hours:4});
+    assert.equal(state.profileReady,true);
     state = await send('review',event);
     assert.equal(state.cards.festival.status,'silent');
     const record = {id:'festival',role:'기획',work:'동선 초안 작성',result:'회의 공유',evidence:'데모 회의록',demo:true};
@@ -83,6 +86,7 @@ test('과거 공고, 중복, 목표 변경, 초안 거절과 승인, 재시작�
     await stop(server);
     server = undefined;
     server = await start();
+    assert.equal((await (await get('/api/state')).json()).profileReady,true);
     const markdown = await get('/export/festival');
     assert.equal(markdown.status,200);
     assert.equal(await markdown.text(),'> 데모용 활동 기록\n\n동선 초안 작성 및 팀 회의 공유\n');
@@ -157,6 +161,41 @@ test('과거 공고, 중복, 목표 변경, 초안 거절과 승인, 재시작�
     await rm(directory,{recursive:true,force:true});
   }
 });
+test('정보를 입력하기 전에는 공식 수집을 미루고 기존 사용자는 그대로 이어 쓴다', async () => {
+  const run = async saved => {
+    const directory = await mkdtemp(join(tmpdir(),'next-experience-setup-'));
+    if (saved) await writeFile(join(directory,'state.json'),JSON.stringify(saved));
+    const reservation = createServer().listen(0,'127.0.0.1');
+    await once(reservation,'listening');
+    const port = reservation.address().port;
+    await new Promise(resolve => reservation.close(resolve));
+    // Only the new user runs with a key: collection must stay off, so nothing is requested.
+    const server = spawn(process.execPath,['server.mjs'],{
+      env:{...process.env,PORT:String(port),OPENAI_API_KEY:saved ? '' : 'test',EXPERIENCE_OFFICIAL_SYNC:'1',EXPERIENCE_DATA_DIR:directory},
+      stdio:['ignore','pipe','inherit'],
+    });
+    const exited = once(server,'exit');
+    try {
+      await Promise.race([once(server.stdout,'data'),exited.then(() => {throw new Error('서버 시작 실패');})]);
+      return await (await fetch('http://127.0.0.1:' + port + '/api/state')).json();
+    } finally {
+      server.kill();
+      await exited;
+      await rm(directory,{recursive:true,force:true});
+    }
+  };
+  const fresh = await run();
+  assert.equal(fresh.profileReady,false);
+  assert.equal(fresh.officialEnabled,true);
+  assert.equal(fresh.nextOfficialAt,null);
+  assert.ok(fresh.officialSources.every(source => source.status === 'waiting'));
+  const removedSite = id => ({id,title:id,organization:'경기청년포털',field:'교육·자기개발',skills:['자기개발'],source:'https://youth.gg.go.kr/' + id,officialSource:'gg-youth',summary:id,evidence:id});
+  const returning = await run({profile:{goal:'교육',role:'대학생',hours:6},cards:{},runs:[],drafts:{},
+    projects:{working:{ideas:[]}},inboxNotices:{unused:removedSite('unused'),working:removedSite('working')}});
+  assert.deepEqual(returning.notices.filter(item => item.officialSource).map(item => item.id),['working']);
+  assert.equal(returning.profileReady,true);
+  assert.equal(returning.profile.goal,'교육');
+});
 import {createServer as createHttpServer} from 'node:http';
 import {useDeepAgent} from './agent.mjs';
 
@@ -203,6 +242,7 @@ test('Deep Agents가 지정한 서브에이전트에 위임하고 도구 결과�
     assert.deepEqual([...outcome.calls].sort(),['read_context','read_notice']);
     assert.equal(outcome.delegation.subagent,'oppo');
     assert.equal(outcome.delegation.toolCallId,'call_0');
+    assert.deepEqual(outcome.usage,{requests:requests.length,input:50 * requests.length,cached:0,output:15 * requests.length});
     assert.ok(requests.some(request=>request.messages.some(message => message.role === 'tool' && message.content.includes(notice.source))));
   } finally {
     for (const [key,value] of Object.entries(original)) {

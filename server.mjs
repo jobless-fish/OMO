@@ -9,14 +9,19 @@ import {collectOfficial, officialSources, refreshOfficialNotice} from './officia
 const directory = resolve(process.env.EXPERIENCE_DATA_DIR || '.next-experience');
 await mkdir(directory, {recursive:true});
 const filename = resolve(directory, 'state.json');
-const initial = () => ({profile:{goal:'기획',role:'기타',hours:4}, cards:{}, runs:[], drafts:{}});
+const initial = () => ({profile:{goal:'기획',role:'기타',hours:4}, profileReady:false, cards:{}, runs:[], drafts:{}});
 let state;
 try {state = JSON.parse(await readFile(filename, 'utf8'));}
 catch (error) {if (error.code !== 'ENOENT') throw error; state = initial();}
+// State saved before the first-run screen existed belongs to someone already using the app.
+state.profileReady ??= true;
 const inboxDirectory = resolve(process.env.EXPERIENCE_INBOX_DIR || resolve(directory,'inbox'));
 await mkdir(inboxDirectory,{recursive:true});
 const live = Boolean(process.env.OPENAI_API_KEY);
-const catalog = snapshot => [...new Map([...notices,...Object.values(snapshot.inboxNotices || {})].map(item => [item.id,item])).values()];
+const sourceIds = new Set(officialSources.map(source => source.id));
+// Notices from a site we no longer collect stay only where the user already has work on them.
+const kept = (snapshot,item) => !item.officialSource || sourceIds.has(item.officialSource) || snapshot.projects?.[item.id] || snapshot.drafts[item.id];
+const catalog = snapshot => [...new Map([...notices,...Object.values(snapshot.inboxNotices || {}).filter(item => kept(snapshot,item))].map(item => [item.id,item])).values()];
 const origin = 'http://127.0.0.1:' + (process.env.PORT || 8808);
 const javascript = 'text/javascript';
 const assets = {
@@ -62,13 +67,16 @@ function orbitLog(snapshot) {
   return [...items.values()].sort((a,b)=>(b.at || '').localeCompare(a.at || ''));
 }
 
+// Approved activity records are things the user did; saved drafts are only plans. Keep them apart for the model.
 function orbitContext(snapshot) {
-  return orbitLog(snapshot).filter(item=>!item.demo).slice(0,6).map(({id,title,kind,text})=>({id,title,kind,excerpt:text.slice(0,430)}));
+  const recent = orbitLog(snapshot).filter(item=>!item.demo).slice(0,6);
+  const pick = kind => recent.filter(item=>item.kind === kind).map(({id,title,text})=>({id,title,excerpt:text.slice(0,430)}));
+  return {experiences:pick('portfolio'),unfinishedDrafts:pick('production')};
 }
 
 async function reviewNotice(next, notice, historicalRequested, date, batchId, file, trigger, sourcePage) {
   const historical = historicalRequested && notice.id === 'festival';
-  const context = {profile:next.profile, experiences:orbitContext(next), date, historical, ...((file || notice.officialSource) && {automatic:true})};
+  const context = {profile:next.profile, ...orbitContext(next), date, historical, ...((file || notice.officialSource) && {automatic:true})};
   const judgment = evaluate(notice, next.profile, context.date, historical);
   if (!live && notice.officialSource && judgment.status === 'recommended') {
     Object.assign(judgment,{status:'hold',reason:'수집 공고의 맞춤 판단에는 Deep Agents 연결이 필요합니다.'});
@@ -84,7 +92,7 @@ async function reviewNotice(next, notice, historicalRequested, date, batchId, fi
     : {calls:duplicate || trigger === 'official' ? [] : ['read_notice','read_context']};
   if (result.recommend === false) decision = {status:'silent', reason:result.text};
   if (result.nextStep && decision.status === 'recommended') decision.action = result.nextStep;
-  const run = log(next, {kind:'review', batchId, ...(file && {trigger,file,sourcePage}), notice:notice.id, context, ...decision, source:notice.source, evidence:notice.evidence, ...(notice.officialSource && {registrationPeriod:{opens:notice.opens,closes:notice.closes,closesTime:notice.closesTime}, activitySchedule:notice.activitySchedule ?? null, evidenceQuote:result.evidenceQuote}), calls:result.calls, delegation:result.delegation, mode:duplicate ? 'duplicate-check' : useModel ? 'deepagents' : trigger === 'official' ? 'rule-check' : 'local', output:result.text, model:useModel ? (process.env.OPENAI_MODEL || 'gpt-4.1-mini') : undefined});
+  const run = log(next, {kind:'review', batchId, ...(file && {trigger,file,sourcePage}), notice:notice.id, context, ...decision, source:notice.source, evidence:notice.evidence, ...(notice.officialSource && {registrationPeriod:{opens:notice.opens,closes:notice.closes,closesTime:notice.closesTime}, activitySchedule:notice.activitySchedule ?? null, evidenceQuote:result.evidenceQuote}), calls:result.calls, delegation:result.delegation, usage:result.usage, mode:duplicate ? 'duplicate-check' : useModel ? 'deepagents' : trigger === 'official' ? 'rule-check' : 'local', output:result.text, model:useModel ? (process.env.OPENAI_MODEL || 'gpt-4.1-mini') : undefined});
   if (!duplicate) next.cards[notice.id] = {key,...decision, historical, goal:context.profile.goal, profile:context.profile, detail:result.text, runId:run.id, delegation:result.delegation, automatic:Boolean(file || notice.officialSource || previous?.automatic), officialPolicy:notice.officialSource ? officialPolicyVersion : undefined};
   return run;
 }
@@ -117,7 +125,7 @@ async function reviewFile(file, fingerprint, readNotice, trigger = 'inbox', sour
   const revision = revisionKey(incoming);
   const existing = catalog(next);
   const known = existing.find(item => sourceKey(item.source) === source);
-  const duplicateSource = trigger === 'official' && !known && incoming.opens && incoming.closes && existing.find(item => item.opens === incoming.opens && item.closes === incoming.closes && identityTitle(item.title) === identityTitle(incoming.title));
+  const duplicateSource = trigger === 'official' && !known && incoming.opens && incoming.closes && existing.find(item => item.officialSource !== incoming.officialSource && item.opens === incoming.opens && item.closes === incoming.closes && identityTitle(item.title) === identityTitle(incoming.title));
   if (duplicateSource) {
     log(next,{kind:'review',trigger,file,sourcePage,notice:duplicateSource.id,status:'silent',reason:'제목과 접수 기간이 같은 공고를 다른 공식 출처에서 이미 확인했습니다.',source:incoming.source,calls:[],mode:'duplicate-check'});
     return persist(next);
@@ -179,7 +187,7 @@ async function reviewSavedCandidates(profile) {
   }
   const date = today();
   const candidates = Object.values(state.inboxNotices || {}).filter(notice =>
-    notice.officialSource && latestPages.has(notice.id) && evaluate(notice,profile,date).status === 'recommended');
+    sourceIds.has(notice.officialSource) && latestPages.has(notice.id) && evaluate(notice,profile,date).status === 'recommended');
   for (const notice of candidates) {
     await enqueue(async () => {
       if (JSON.stringify(state.profile) !== JSON.stringify(profile)) return;
@@ -192,7 +200,8 @@ async function reviewSavedCandidates(profile) {
 }
 
 async function syncOfficial() {
-  if (!officialEnabled) return;
+  // Until the user has entered their own profile there is nothing to match notices against.
+  if (!officialEnabled || !state.profileReady) return;
   if (collecting) {
     syncRequested = true;
     return;
@@ -250,7 +259,10 @@ async function mutate(path, input) {
     if (birthYear !== undefined && (!Number.isInteger(birthYear) || birthYear < 1900 || birthYear > Number(today().slice(0,4)))) throw new Error('출생 연도를 확인해 주세요.');
     const nationality = input.nationality || undefined;
     if (nationality !== undefined && !['KR','OTHER'].includes(nationality)) throw new Error('국적 선택을 확인해 주세요.');
-    next.profile = {goal:input.goal, role:input.role, hours, ...(birthYear && {birthYear}), ...(nationality && {nationality})};
+    const major = input.major || undefined;
+    if (major !== undefined && !['STEM','OTHER'].includes(major)) throw new Error('전공 계열 선택을 확인해 주세요.');
+    next.profile = {goal:input.goal, role:input.role, hours, ...(birthYear && {birthYear}), ...(nationality && {nationality}), ...(major && {major})};
+    next.profileReady = true;
   } else if (path === '/api/review' && notice) {
     await reviewNotice(next, notice, input.historical === true, today());
   } else if (path === '/api/review-all') {
@@ -267,11 +279,11 @@ async function mutate(path, input) {
       }
       const checked = next.cards[notice.id];
       const previousRun = next.runs.find(run=>run.id === checked?.runId);
-      const context = {profile:next.profile,experiences:orbitContext(next),brief:clean(input.brief,700),
+      const context = {profile:next.profile,...orbitContext(next),brief:clean(input.brief,700),
         opportunity:checked && {status:checked.status,reason:checked.reason,action:checked.action,evidence:previousRun?.evidenceQuote,runId:previousRun?.id}};
       const result = live ? await runModel('ideas',notice,context) : productionPreview('ideas',notice,context);
       const ideas = result.ideas.map(idea=>({id:randomUUID(),...idea}));
-      const handoff = log(next,{kind:'ideas',notice:notice.id,status:'created',source:notice.source,parentRunId:previousRun?.id,experienceIds:context.experiences.map(item=>item.id),calls:result.calls,delegation:result.delegation,mode:live?'deepagents':'local',output:ideas});
+      const handoff = log(next,{kind:'ideas',notice:notice.id,status:'created',source:notice.source,parentRunId:previousRun?.id,experienceIds:[...context.experiences,...context.unfinishedDrafts].map(item=>item.id),calls:result.calls,delegation:result.delegation,mode:live?'deepagents':'local',output:ideas,usage:result.usage});
       next.projects[notice.id] = {ideas,brief:context.brief,ideaRunId:handoff.id,opportunityRunId:previousRun?.id,demo:input.demo === true,draft:saved?.draft};
     } else if (path === '/api/production') {
       const idea = saved?.ideas.find(item=>item.id === input.ideaId);
@@ -279,7 +291,7 @@ async function mutate(path, input) {
       const context = {profile:next.profile,idea,brief:saved.brief,ideaRunId:saved.ideaRunId};
       const result = live ? await runModel('production',notice,context) : productionPreview('production',notice,context);
       const text = clean(result.text,12000);
-      const handoff = log(next,{kind:'production',notice:notice.id,status:'created',source:notice.source,parentRunId:saved.ideaRunId,ideaId:idea.id,calls:result.calls,delegation:result.delegation,mode:live?'deepagents':'local',output:text});
+      const handoff = log(next,{kind:'production',notice:notice.id,status:'created',source:notice.source,parentRunId:saved.ideaRunId,ideaId:idea.id,calls:result.calls,delegation:result.delegation,mode:live?'deepagents':'local',output:text,usage:result.usage});
       saved.draft = {id:randomUUID(),idea,title:idea.title,text,saved:false,demo:Boolean(saved.demo),runId:handoff.id,ideaRunId:saved.ideaRunId};
     } else {
       const content = clean(input.text,12000);
@@ -295,7 +307,7 @@ async function mutate(path, input) {
     if (Object.values(record).some(value => !value)) throw new Error('역할, 작업, 결과, 근거를 모두 적어 주세요.');
     const result = live ? await runModel('portfolio', notice, record) : {text:portfolio(notice,record), calls:['read_notice','read_context']};
     next.drafts[notice.id] = {id:randomUUID(), status:'pending', text:result.text, record, demo:input.demo === true};
-    log(next,{kind:'portfolio', notice:notice.id, status:'pending', source:notice.source, record, demo:input.demo === true, calls:result.calls, delegation:result.delegation, mode:live ? 'deepagents' : 'local', output:result.text, model:live ? (process.env.OPENAI_MODEL || 'gpt-4.1-mini') : undefined});
+    log(next,{kind:'portfolio', notice:notice.id, status:'pending', source:notice.source, record, demo:input.demo === true, calls:result.calls, delegation:result.delegation, mode:live ? 'deepagents' : 'local', output:result.text, usage:result.usage, model:live ? (process.env.OPENAI_MODEL || 'gpt-4.1-mini') : undefined});
   } else if (path === '/api/decision' && notice && ['approve','reject'].includes(input.decision)) {
     const draft = next.drafts[notice.id];
     if (draft?.status !== 'pending' || draft.id !== input.draftId) throw new Error('현재 검토 중인 초안을 다시 열어 주세요.');
@@ -318,7 +330,7 @@ async function mutate(path, input) {
   }
 }
 const availableGoals = snapshot => [...new Set([...goals,...catalog(snapshot).flatMap(item=>item.skills)])];
-const view = () => ({profile:state.profile,cards:Object.fromEntries(Object.entries(state.cards).filter(([id,card]) => !state.inboxNotices?.[id]?.officialSource || card.officialPolicy === officialPolicyVersion)),runs:state.runs,drafts:state.drafts,projects:state.projects || {},archive:orbitLog(state),notices:catalog(state),goals:availableGoals(state),inboxDirectory,officialEnabled,officialSources:Object.values(officialState),activeWork,nextOfficialAt,live,date:today()});
+const view = () => ({profile:state.profile,profileReady:state.profileReady,cards:Object.fromEntries(Object.entries(state.cards).filter(([id,card]) => !state.inboxNotices?.[id]?.officialSource || card.officialPolicy === officialPolicyVersion)),runs:state.runs,drafts:state.drafts,projects:state.projects || {},archive:orbitLog(state),notices:catalog(state),goals:availableGoals(state),inboxDirectory,officialEnabled,officialSources:Object.values(officialState),activeWork,nextOfficialAt:state.profileReady ? nextOfficialAt : null,live,date:today()});
 const json = (response,status,value) => {
   response.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
   response.end(JSON.stringify(value));

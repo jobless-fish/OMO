@@ -1,8 +1,8 @@
 import {load} from 'cheerio';
 import {parseNotice} from './inbox.mjs';
 
+// Check a site's robots.txt and terms before adding it. 경기청년포털 was removed: its robots.txt disallows general bots.
 export const officialSources = [
-  {id:'gg-youth',name:'경기청년포털',url:'https://youth.gg.go.kr/gg/info/education-and-self-development.do'},
   {id:'aifactory',name:'AIFactory',url:'https://aifactory.space/ko/competition'},
   {id:'culture',name:'문화포털 문화지원사업',url:'https://www.culture.go.kr/portal/cltBnf/cltSup/list.do?menuNo=200104'},
   {id:'storyum',name:'스토리움 공모 소식',url:'https://www.storyum.kr/story/progrm/master/listStart.do?menuNo=500004'},
@@ -56,7 +56,6 @@ function canonical(source,path,params) {
 function listPageUrl(source,page) {
   if (page === 1) return source.url;
   switch (source.id) {
-    case 'gg-youth': return canonical(source,source.url,{mode:'list',pagerLimit:8,'pager.offset':(page - 1) * 8});
     case 'culture':
     case 'storyum': return canonical(source,source.url,{pageIndex:page});
     case 'incheon': return canonical(source,source.url,{page});
@@ -73,16 +72,13 @@ function lastVisiblePage(source,$) {
     if (!/^\d+$/.test(number)) {
       const label = [number,elementRef.attr('title'),elementRef.attr('aria-label')].filter(Boolean).join(' ');
       if (!/다음|\bnext\b/i.test(label)) continue;
-      const offset = source.id === 'gg-youth' && ref.match(/pager\.offset=(\d+)/)?.[1];
       const page = source.id === 'culture' ? ref.match(/fnSearch\((\d+)\)/)?.[1]
         : source.id === 'storyum' ? ref.match(/(?:pageIndex=|(?:fn_?LinkPage|fnSearch|goPage)\()(\d+)/i)?.[1]
         : source.id === 'incheon' ? ref.match(/['"]page['"]\s*:\s*['"](\d+)['"]/)?.[1] : undefined;
-      if (offset !== false && offset !== undefined) matches.push(Number(offset) / 8 + 1);
       if (page) matches.push(Number(page));
       continue;
     }
-    const paging = source.id === 'gg-youth' ? /pager\.offset=/
-      : source.id === 'culture' ? /fnSearch\(|[?&]pageIndex=/
+    const paging = source.id === 'culture' ? /fnSearch\(|[?&]pageIndex=/
       : source.id === 'storyum' ? /[?&]pageIndex=|(?:fn_?LinkPage|fnSearch|goPage)\(/i
       : source.id === 'incheon' ? /fnList\(/ : /^$/;
     if (paging.test(ref) && source.id !== 'aifactory') matches.push(Number(number));
@@ -98,15 +94,7 @@ function collectList(source,html) {
   const $ = readHtml(html);
   const results = new Map();
   const record = (url,values) => results.set(url,{url,...values});
-  if (source.id === 'gg-youth') {
-    for (const link of $('a.img[href*="arcNo="]')) {
-      const row = $(link);
-      const title = compact(row.find('.txt-area p').first().text());
-      const id = new URL(row.attr('href'),source.url).searchParams.get('arcNo');
-      if (!/^\d+$/.test(id || '') || !taskTitle.test(title) || compact(row.find('.badge.status').text()) !== '진행') continue;
-      record(canonical(source,source.url,{mode:'view',arcNo:id}),{title,region:compact(row.find('.badge.city').text()),period:compact(row.find('.period').text())});
-    }
-  } else if (source.id === 'aifactory') {
+  if (source.id === 'aifactory') {
     for (const link of $('a[href^="/ko/competitions/"]')) {
       const row = $(link);
       const path = row.attr('href');
@@ -166,18 +154,7 @@ function eligibilityExcerpt(body) {
 export function readOfficial(source,entry,html) {
   const $ = readHtml(html);
   let title, organization, summary, eligibility, range, activity, field, conflict, activityText = '';
-  if (source.id === 'gg-youth') {
-    title = compact($('.sub_top_visual .txt_a').first().text());
-    const body = $('.archive-policy-info .fr-view');
-    activityText = body.text();
-    const pick = prefix => compact(body.find('li').filter((_,el) => prefix.test(compact($(el).text()))).first().text());
-    range = pick(/^(신청|접수|모집)\s*기간/);
-    eligibility = pick(/^(지원|신청|모집|참가|참여)\s*(자격|대상)/);
-    activity = pick(/^(활동|주요|지원|공모|사업|모집)\s*(내용|주제)/);
-    summary = compact($('.sub_top_visual .txt_b').first().text()) || activity.slice(0,300);
-    organization = compact($('.archive-policy-info li.no-bg strong').first().text()) || entry.region;
-    field = '교육·자기개발';
-  } else if (source.id === 'aifactory') {
+  if (source.id === 'aifactory') {
     title = compact($('h1').first().text());
     const heading = $('h2,h3').filter((_,el) => compact($(el).text()) === '참가 자격').first();
     eligibility = compact(heading.parent().next('.rich-text-root').text());
@@ -186,7 +163,8 @@ export function readOfficial(source,entry,html) {
     const introduction = $('h2,h3').filter((_,el) => compact($(el).text()) === '소개').last();
     activityText = introduction.parent().next('.rich-text-root').text();
     summary = compact(activityText).slice(0,900);
-    activity = summary;
+    // Pages open with sign-up and briefing announcements; the activity starts at the overview.
+    activity = compact(activityText.slice(Math.max(0,activityText.search(/(?:경진)?대회\s*(?:개요|주제)(?!와|,)/)))).slice(0,900);
     field = 'IT·해커톤';
     conflict = /LangChain Personal Agent Hackathon/.test(title) && dates(summary).at(-1)?.day !== dates(range).at(-1)?.day;
   } else if (source.id === 'culture') {
@@ -227,7 +205,7 @@ export function readOfficial(source,entry,html) {
     .map((part,index) => part.slice(0,index === 0 ? 750 : 310)).join('\n');
   return parseNotice({
     title,organization:(organization || source.name).slice(0,150), field,
-    skills:[{culture:'창작',storyum:'글쓰기',incheon:'교육',aifactory:'개발','gg-youth':'자기개발'}[source.id]],
+    skills:[{culture:'창작',storyum:'글쓰기',incheon:'교육',aifactory:'개발'}[source.id]],
     source:entry.url, officialSource:source.id, officialTask:(activity || summary)?.trim().slice(0,900) || undefined,
     eligibility:eligibility ? eligibility.slice(0,900) : undefined,
     summary:summary || '공식 상세 공고에서 참여 내용을 확인할 수 있습니다.',

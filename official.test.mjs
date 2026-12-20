@@ -2,27 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {collectOfficial, listOfficial, officialSources, readOfficial} from './official.mjs';
 
-test('경기청년포털에서 모집 공고와 접수 날짜를 읽고 상세 날짜를 우선한다', async () => {
-  const source = officialSources[0];
-  const row = (id,title,status) => '<a class="img" href="?mode=view&arcNo=' + id + '&pager.offset=8"><span class="badge status">' + status + '</span><div class="txt-area"><span class="period">2026.12.18 ~ 2027.01.20</span><p>' + title + '</p></div></a>';
-  const list = row(123,'청년 기자단 모집','진행') + row(124,'면접 컨설팅','진행') + row(125,'종료 공모전','종료');
-  const body = '<div class="sub_top_visual"><h2 class="txt_a">청년 기자단 모집</h2><p class="txt_b">지역 기사 작성</p></div><div class="archive-policy-info"><div class="fr-view"><ul><li>신청기간 : 2026. 12. 17. ~ 2027. 1. 20.</li><li>모집대상 : 누구나</li><li>활동내용 : 지역 기사 취재와 작성</li></ul></div></div>';
-  const results = [];
-  const requests = [];
-  const collected = await collectOfficial(source,{
-    getHtml:async url => {requests.push(url); return url === source.url ? list : body;},
-    onNotice:notice => results.push(notice),
-  });
-  assert.equal(collected.collected,1);
-  assert.equal(requests[1],source.url + '?mode=view&arcNo=123');
-  assert.equal(results[0].opens,'2026-12-17');
-  assert.equal(results[0].closes,'2027-01-20');
-  assert.match(results[0].evidence,/지역 기사 취재와 작성/);
-  assert.match(results[0].eligibility,/누구나/);
-});
-
 test('AIFactory에서 대회 기간과 참가 접수 기간을 구분하고 누락된 자격을 보류한다', () => {
-  const source = officialSources[1];
+  const source = officialSources.find(item => item.id === 'aifactory');
   const entries = listOfficial(source,'<a href="/ko/competitions/123">참가 접수중</a><a href="/ko/competitions/124">종료</a>');
   assert.equal(entries.length,1);
   const notice = readOfficial(source,entries[0],'<h1>샘플 대회</h1><section><div>참가 접수</div><div>2026.12.11 13:00 ~ 2027.01.07 18:00</div><div>대회 기간</div><div>2026.12.11 ~ 2027.02.22</div></section>');
@@ -34,7 +15,7 @@ import {evaluate} from './agent.mjs';
 
 test('외부 공고는 활동 근거와 확인 가능한 자격을 요구한다', () => {
   const notice = {
-    officialSource:'gg-youth', skills:['자기개발'], opens:'2026-12-01', closes:'2027-01-31',
+    officialSource:'culture', skills:['창작'], opens:'2026-12-01', closes:'2027-01-31',
     officialTask:'지역 프로그램을 기획하고 참가자 경험을 설계합니다.',
     eligibility:'모집대상 : 대한민국 국민 누구나 (개인 또는 팀 참가 가능) ※ 팀 참여 시 인원 제한 없이 구성 가능 (대표자 명의로 접수)',
   };
@@ -107,8 +88,8 @@ test('문화포털의 다음 페이지 묶음 링크를 따라 11쪽을 읽는�
 
 test('공식 축제 기획 공고의 연령 조건은 출생 연도가 있는 프로필에서만 통과한다', () => {
   const notice = {
-    title:'축제 기획단 모집', officialSource:'gg-youth', skills:['자기개발'],
-    officialTask:'대형 축제 기획 및 현장 운영', eligibility:'모집대상 : 축제 기획에 관심 있는 20~24세',
+    title:'축제 기획단 모집', officialSource:'culture', skills:['창작'],
+    officialTask:'대형 축제 기획 및 현장 운영', eligibility:'모집대상 : 20세~24세 청년',
     opens:'2026-12-16', closes:'2026-12-31',
   };
   const profile = {goal:'기획',role:'기타',hours:4};
@@ -117,15 +98,37 @@ test('공식 축제 기획 공고의 연령 조건은 출생 연도가 있는 �
   assert.equal(evaluate(notice,{...profile,birthYear:2007},'2026-12-20').status,'hold');
 });
 
-test('같은 공고에서 연도가 생략된 접수일을 읽고 활동 일정을 추정하지 않는다', () => {
-  const source = officialSources[0];
-  const entry = {url:source.url + '?mode=view&arcNo=12760',period:'2026.12.16 ~ 2026.12.31'};
-  const body = '<div class="sub_top_visual"><h2 class="txt_a">축제 기획단 모집</h2></div><div class="archive-policy-info"><div class="fr-view"><ul><li>신청기간 : 2026. 12. 8.~ 12. 31.</li><li>모집대상 : 축제 기획에 관심 있는 20~24세</li><li>활동내용 : 대형 축제 기획 및 현장 운영<br>1박 2일 축제 탐방 및 기획 캠프</li></ul></div></div>';
+test('연도가 생략된 접수일을 읽고 활동 일정을 추정하지 않는다', () => {
+  const source = officialSources.find(item => item.id === 'incheon');
+  const entry = {url:source.url,title:'축제 기획단 모집'};
+  const body = '<dl><dt>모집기간</dt><dd>2026. 12. 8.~ 12. 31.</dd></dl><div id="section_02"><div class="cm_box1"><p>모집대상 : 20세~24세 청년</p><p>활동내용 : 대형 축제 기획 및 현장 운영</p><p>1박 2일 축제 탐방 및 기획 캠프</p></div></div>';
   const unspecified = readOfficial(source,entry,body);
   assert.equal(unspecified.opens,'2026-12-08');
   assert.equal(unspecified.closes,'2026-12-31');
   assert.equal(unspecified.activitySchedule,null);
-  const stated = readOfficial(source,entry,body.replace('활동내용 :','활동기간 : 2027년 2월 ~ 2027년 11월<br>활동내용 :'));
+  const stated = readOfficial(source,entry,body.replace('<p>활동내용','<p>활동기간 : 2027년 2월 ~ 2027년 11월</p><p>활동내용'));
   assert.equal(stated.activitySchedule,'2027년 2월 ~ 2027년 11월');
   assert.equal(stated.closes,'2026-12-31');
+});
+
+test('누구나 참여할 수 있는 대회도 팀 대표 조건을 확인한 뒤 추천한다', () => {
+  const leader = '트랙 구분 없이, 본 대회에 관심 있는 국내·외 누구나 참여 가능하며, 개인 또는 팀으로 참가 ※ 참여 제한이 종료되지 않은 자는 신청이 불가함 대표 요건: 국내 기관 소속 한국 국적자 ';
+  const notice = {
+    title:'AI 연구동료 경진대회', officialSource:'aifactory', skills:['개발'], opens:'2026-12-11', closes:'2027-01-07',
+    officialTask:'AI를 활용한 과학기술 문제해결과 AI Agent 개발',
+    eligibility:leader + '트랙1 팀 대표는 신진연구자 또는 이공계 학·석·박사 여야 함 - 졸업생, 재학생 포함 - 재학증명서 제출',
+  };
+  const basic = {goal:'개발',role:'기타',hours:4};
+  const student = {...basic,role:'대학생',nationality:'KR',major:'STEM'};
+  const date = '2026-12-20';
+  const held = evaluate(notice,basic,date);
+  assert.equal(held.status,'hold');
+  assert.match(held.reason,/한국 국적, 이공계 전공, 대학·대학원 재학/);
+  const passed = evaluate(notice,student,date);
+  assert.equal(passed.status,'recommended');
+  assert.equal(passed.confirm.length,3);
+  assert.equal(evaluate(notice,{...student,major:'OTHER'},date).status,'hold');
+  assert.equal(evaluate(notice,{...student,goal:'글쓰기'},date).status,'silent');
+  const research = {...notice,eligibility:leader + '트랙2 팀빌딩: 도메인 연구자-AI 전문가 간 팀을 구성하여 지원하는 것이 원칙'};
+  assert.match(evaluate(research,student,date).reason,/도메인 연구 경력/);
 });

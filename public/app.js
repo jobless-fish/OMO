@@ -10,13 +10,36 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({'
 const option = (value,label = value) => '<option value="' + escape(value) + '">' + escape(label) + '</option>';
 function show(tab) {
   $('#intro').dataset.view = tab;
-  const page = tab === 'outo' ? 'studio' : tab;
-  for (const name of ['home','notices','studio','portfolio','runs']) $('#' + name).hidden = name !== page;
+  const page = {outo:'studio',welcome:'setup',profile:'setup'}[tab] || tab;
+  for (const name of ['setup','home','notices','studio','portfolio','runs']) $('#' + name).hidden = name !== page;
   for (const button of document.querySelectorAll('[data-tab]')) {
-    button.setAttribute('aria-current',button.dataset.tab === tab ? 'page' : 'false');
+    button.setAttribute('aria-current',button.dataset.tab === (tab === 'welcome' ? 'profile' : tab) ? 'page' : 'false');
   }
-  $('#title').textContent = {home:'One More Orbit',notices:'OppO · 기회 탐색',studio:'ObsiO · 아이디어 추천',outo:'OutO · 제작 도우미',portfolio:'Orbit Log',runs:'에이전트 실행 기록'}[tab];
-  $('#subtitle').textContent = {home:'OMO가 내 목표에 맞는 공고를 찾고, 아이디어를 제출용 초안으로 발전시키는 데 도움을 줘요.',notices:'공고를 분야와 접수 상태별로 찾아보세요.',studio:'공고를 고르고 아이디어를 받아보세요. 마음에 드는 제안은 오토에게 넘길 수 있어요.',outo:'선택한 아이디어의 초안을 수정하고 Orbit Log에 저장합니다.',portfolio:'본인이 맡은 역할과 결과를 기록하고 초안을 검토하세요.',runs:'공고 원문, 판단 이유, 도구 호출과 승인 결과를 확인합니다.'}[tab];
+  $('#title').textContent = {welcome:'반가워요, ORBIT이에요',profile:'내 정보',home:'One More Orbit',notices:'OppO · 기회 탐색',studio:'ObsiO · 아이디어 추천',outo:'OutO · 제작 도우미',portfolio:'Orbit Log',runs:'에이전트 실행 기록'}[tab];
+  $('#subtitle').textContent = {welcome:'몇 가지만 알려주시면 나에게 맞는 공고와 아이디어를 준비할게요. 언제든 고칠 수 있어요.',profile:'바꾼 내용은 다음 추천과 아이디어부터 반영돼요.',home:'OMO가 내 목표에 맞는 공고를 찾고, 아이디어를 제출용 초안으로 발전시키는 데 도움을 줘요.',notices:'공고를 분야와 접수 상태별로 찾아보세요.',studio:'공고를 고르고 아이디어를 받아보세요. 마음에 드는 제안은 오토에게 넘길 수 있어요.',outo:'선택한 아이디어의 초안을 수정하고 Orbit Log에 저장합니다.',portfolio:'본인이 맡은 역할과 결과를 기록하고 초안을 검토하세요.',runs:'공고 원문, 판단 이유, 도구 호출과 승인 결과를 확인합니다.'}[tab];
+}
+const needsProfile = () => state.profileReady === false;
+function openProfile() {
+  const first = needsProfile();
+  status.textContent = '';
+  profile.reset();
+  if (!first) for (const [key,value] of Object.entries(state.profile)) profile.elements[key].value = value;
+  profile.elements.birthYear.max = state.date.slice(0,4);
+  profile.hidden = false;
+  $('#setup-next').hidden = true;
+  $('#profile-save').textContent = first ? '저장하고 시작하기' : '추천 조건 저장';
+  $('#profile-cancel').textContent = first ? '나중에 입력할게요' : '취소';
+  $('#privacy-note').textContent = '입력한 정보는 이 컴퓨터에 저장돼요.' + (state.live ? ' 추천과 아이디어를 만들 때 AI 모델(OpenAI)에도 전달돼요.' : '');
+  show(first ? 'welcome' : 'profile');
+  window.scrollTo(0,0);
+  (profile.querySelector('[name=goal]:checked') || profile.querySelector('[name=goal]'))?.focus({preventScroll:true});
+}
+const fitsGoal = item => item.skills.includes(state.profile.goal) || currentDecision(item)?.status === 'recommended';
+function drawNextSteps() {
+  const count = state.notices.filter(item => visibleInCatalog(item) && fitsGoal(item) && ['open','upcoming'].includes(intakeStatus(item))).length;
+  $('#setup-next-note').textContent = state.profile.goal + ' 역량을 일주일에 ' + state.profile.hours + '시간씩 키우는 데 맞출게요.' +
+    (state.officialEnabled ? ' 오포는 지금 공식 사이트에서 공고를 찾기 시작했어요.' : '');
+  $('#next-notices').textContent = count ? state.profile.goal + ' 목표와 연결된 공고가 ' + count + '건 있어요.' : '목표와 맞는 공고를 찾으면 홈에 알려 드려요.';
 }
 function deadlinePassed(item) {
   return item.closesTime && Date.now() >= Date.parse(item.closes + 'T' + item.closesTime + ':00+09:00');
@@ -43,6 +66,7 @@ function daysRemaining(item) {
   return days ? 'D-' + days : '오늘 마감';
 }
 
+const confirmMarkup = decision => decision.confirm?.length ? '<p class="secondary">지원 전 직접 확인 · ' + escape(decision.confirm.join(', ')) + '</p>' : '';
 function scheduleMarkup(item) {
   const apply = item.opens && item.closes ? item.opens + ' ~ ' + item.closes + (item.closesTime ? ' ' + item.closesTime + ' KST' : '') : '미확인';
   return '<dl class="notice-dates"><div><dt>접수 기간</dt><dd>' + escape(apply) +
@@ -60,10 +84,15 @@ function drawAgent() {
   for (const step of $('.orbit-route').children) step.classList.toggle('is-active',step.classList.contains(orbit));
   const next = state.nextOfficialAt ? '다음 확인 ' + clock(state.nextOfficialAt) + ' KST' : '';
   const headline = work ? (({portfolio:'포트폴리오 작성 중',ideas:'옵시오가 경험 연결 중',production:'오토가 초안 제작 중'}[work.kind] || 'Deep Agents 판단 중'))
-    : watching.length ? '오포가 공고 확인 중' : state.officialEnabled ? '오포 자동 감시 중' : '로컬 데모';
+    : watching.length ? '오포가 공고 확인 중' : needsProfile() ? '내 정보를 기다리는 중' : state.officialEnabled ? '오포 자동 감시 중' : '로컬 데모';
   const detail = work?.title || (watching.length ? watching.map(source=>source.name).join(' · ') : next);
-  $('#hero-context').innerHTML = '<span>목표 <strong>' + escape(state.profile.goal) + '</strong></span><span>주당 ' + escape(state.profile.hours) + '시간</span>';
-  $('#profile-summary').textContent = state.profile.goal + ' · 주 ' + state.profile.hours + '시간';
+  $('#setup-reminder').hidden = !needsProfile();
+  $('#hero-context').innerHTML = needsProfile() ? '' : '<span>목표 <strong>' + escape(state.profile.goal) + '</strong></span><span>주당 ' + escape(state.profile.hours) + '시간</span>';
+  $('#profile-summary').innerHTML = needsProfile() ? '<dt>아직 입력하지 않았어요</dt>' : [
+    ['키울 역량',state.profile.goal],['현재 상태',state.profile.role],['주당 시간',state.profile.hours + '시간'],
+    ['출생 연도',state.profile.birthYear || '입력 안 함'],['국적',{KR:'대한민국',OTHER:'그 외'}[state.profile.nationality] || '입력 안 함'],
+    ['전공 계열',{STEM:'이공계',OTHER:'그 외'}[state.profile.major] || '입력 안 함'],
+  ].map(([name,value]) => '<div><dt>' + name + '</dt><dd>' + escape(value) + '</dd></div>').join('');
   const livePanel = $('#agent-live');
   const rendered = '<p><span class="status-dot" aria-hidden="true"></span>' + escape(headline) + '</p>' + (detail ? '<small>' + escape(detail) + '</small>' : '');
   if (livePanel.innerHTML !== rendered) livePanel.innerHTML = rendered;
@@ -118,15 +147,19 @@ function drawInbox() {
     const decision = currentDecision(item);
     return '<article class="auto-card"><p class="tag"><span class="persona oppo">OMO ⚡</span>' + escape(item.organization) + (daysRemaining(item) ? ' · ' + escape(daysRemaining(item)) : '') + '</p><h3>' + escape(item.title) + '</h3><p class="agent-detail">' +
       escape(decision.detail || decision.reason) + '</p>' + scheduleMarkup(item) + '<p>첫 행동 · ' + escape(decision.action) +
-      '</p><div class="actions"><a href="' + escape(item.source) + '" target="_blank" rel="noopener">공식 공고</a>' +
+      '</p>' + confirmMarkup(decision) + '<div class="actions"><a href="' + escape(item.source) + '" target="_blank" rel="noopener">공식 공고</a>' +
       '<button class="primary" data-studio="' + item.id + '">옵시오에게 넘기기</button><button data-activity="' + item.id + '">활동 기록</button></div></article>';
   }).join('') || '<div class="inbox-empty"><span class="empty-mark" aria-hidden="true">⌕</span><div><strong>지금은 추천할 새 공고가 없어요</strong><p>목표와 지원 조건이 맞는 공고를 찾으면 여기에 표시합니다.</p><button type="button" class="text-button" data-edit-profile>내 목표 확인</button></div></div>';
 }
 function refreshChoices() {
-  const goal = profile.elements.goal;
-  const selectedGoal = goal.value || state.profile.goal;
-  goal.innerHTML = state.goals.map(value => option(value)).join('');
-  goal.value = selectedGoal;
+  const goalChoices = $('#goal-choices');
+  const goals = state.goals.join('\n');
+  if (goalChoices.dataset.goals !== goals) {
+    const selectedGoal = profile.querySelector('[name=goal]:checked')?.value;
+    goalChoices.innerHTML = state.goals.map(value => '<label><input type="radio" name="goal" required value="' + escape(value) + '"' +
+      (value === selectedGoal ? ' checked' : '') + '><span>' + escape(value) + '</span></label>').join('');
+    goalChoices.dataset.goals = goals;
+  }
   const activityChoice = activity.elements.id;
   const selectedActivity = activityChoice.value;
   activityChoice.innerHTML = state.notices
@@ -148,10 +181,11 @@ function drawCards() {
     return status === windowFilter;
   };
   const recommendedOnly = $('#recommended-only').checked;
+  const goalOnly = $('#goal-only').checked;
   const isRecommended = item => currentDecision(item)?.status === 'recommended';
   const list = state.notices
-    .filter(item => visibleInCatalog(item) && inWindow(item) && (!field || item.field === field) && (!recommendedOnly || isRecommended(item)))
-    .sort((a,b) => Number(isRecommended(b)) - Number(isRecommended(a)));
+    .filter(item => visibleInCatalog(item) && inWindow(item) && (!field || item.field === field) && (!recommendedOnly || isRecommended(item)) && (!goalOnly || fitsGoal(item)))
+    .sort((a,b) => Number(isRecommended(b)) - Number(isRecommended(a)) || Number(fitsGoal(b)) - Number(fitsGoal(a)));
   $('#notice-count').textContent = list.length + '개';
   $('#cards').innerHTML = list.map(item => {
     const decision = currentDecision(item);
@@ -162,7 +196,7 @@ function drawCards() {
       ${item.officialSource ? scheduleMarkup(item) : ''}
       <p class="secondary">연결 역량 · ${escape(item.skills.join(', '))}</p>
       ${decision ? `<div class="result"><strong>${decision.historical ? '과거 공고 재생 · ' : ''}${labels[decision.status]}</strong>
-      <p>${escape(decision.reason)}</p>${decision.action ? '<p>첫 행동 · ' + escape(decision.action) + '</p>' : ''}
+      <p>${escape(decision.reason)}</p>${decision.action ? '<p>첫 행동 · ' + escape(decision.action) + '</p>' : ''}${confirmMarkup(decision)}
       ${decision.detail && decision.detail !== decision.reason ? '<p class="agent-detail">' + escape(decision.detail) + '</p>' : ''}
       <details class="evidence"><summary>공고 근거</summary><blockquote>${escape(item.evidence)}</blockquote></details></div>` : ''}
       <div class="actions"><a href="${escape(item.source)}" target="_blank" rel="noopener">공식 공고</a>
@@ -237,10 +271,14 @@ function drawDraft() {
     ${draft.status === 'pending' ? '<div class="actions"><button data-decision="reject">거절</button><button class="primary" data-decision="approve">승인하고 저장</button></div>' : ''}
     ${draft.status === 'approved' ? '<a href="/export/' + id + '">Markdown 다운로드</a>' : ''}`);
 }
+const tokens = usage => '입력 ' + usage.input.toLocaleString() + ' · 출력 ' + usage.output.toLocaleString() + ' 토큰';
 function drawRuns() {
+  const measured = state.runs.filter(run => run.usage);
+  const total = measured.reduce((sum,{usage}) => ({input:sum.input + usage.input,output:sum.output + usage.output}),{input:0,output:0});
+  $('#usage').textContent = measured.length ? '사용량을 기록한 모델 작업 ' + measured.length + '건 · ' + tokens(total) : '';
   $('#history').innerHTML = [...state.runs].reverse().map(run => {
     const title = state.notices.find(item => item.id === run.notice)?.title || run.file;
-    return `<details class="run"><summary>${labels[run.status]} · ${escape(title)} · ${escape(run.reason || (run.kind === 'decision' ? '사용자 결정' : '초안 작성'))}</summary><pre>${escape(JSON.stringify(run,null,2))}</pre></details>`;
+    return `<details class="run"><summary>${labels[run.status]} · ${escape(title)} · ${escape(run.reason || (run.kind === 'decision' ? '사용자 결정' : '초안 작성'))}${run.usage ? ' · ' + tokens(run.usage) : ''}</summary><pre>${escape(JSON.stringify(run,null,2))}</pre></details>`;
   }).join('') || '<p>아직 실행 기록이 없습니다.</p>';
 }
 async function send(path,input) {
@@ -269,7 +307,7 @@ async function send(path,input) {
       status.textContent = batch.length + '건 검토 · 새 추천 ' + count('recommended') + '건 · 보류 '
         + count('hold') + '건 · 종료 ' + count('closed') + '건 · 알림 생략 ' + count('silent') + '건';
     } else {
-      status.textContent = path === 'review' ? state.runs.at(-1).reason : ({ideas:'옵시오가 아이디어 두 가지를 준비했어요.',production:'오토가 편집할 제작 초안을 만들었어요.', 'save-production':'제작물을 Orbit Log에 기록했어요.'}[path] || '반영했습니다.');
+      status.textContent = path === 'review' ? state.runs.at(-1).reason : ({ideas:'옵시오가 아이디어 두 가지를 준비했어요.',production:'오토가 편집할 제작 초안을 만들었어요.', 'save-production':'제작물을 Orbit Log에 기록했어요.',profile:'내 정보를 저장했어요. 다음 추천과 아이디어부터 반영할게요.'}[path] || '반영했습니다.');
     }
     return true;
   } catch (error) {
@@ -283,9 +321,11 @@ async function send(path,input) {
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
-  const {tab, review, historical, decision, activity:activityId, studio, idea} = button.dataset;
+  const {tab, review, historical, decision, activity:activityId, studio, idea, start} = button.dataset;
   const destination = tab || button.dataset.jump;
-  if (destination) {
+  if (destination === 'profile') {
+    if (state) openProfile();
+  } else if (destination) {
     show(destination);
     if (destination === 'studio' || destination === 'outo') loadStudio();
     if (destination === 'portfolio') drawArchive();
@@ -293,9 +333,17 @@ document.addEventListener('click', event => {
     if (destination === 'outo') $('#production-title').focus();
   }
   if (Object.hasOwn(button.dataset,'editProfile')) {
-    const settings = $('#profile-settings');
-    settings.open = true;
-    profile.elements.goal.focus();
+    if (state) openProfile();
+  }
+  if (button.id === 'profile-cancel') { show('home'); window.scrollTo(0,0); }
+  if (start) {
+    if (start === 'notices') {
+      $('#goal-only').checked = true;
+      drawCards();
+    }
+    show(start === 'idea' ? 'home' : start);
+    window.scrollTo(0,0);
+    if (start === 'idea') $('#start-brief').focus();
   }
   if (review) send('review',{id:review,historical:historical === 'true'});
   if (studio) { loadStudio(studio); show('studio'); window.scrollTo(0,0); }
@@ -358,9 +406,18 @@ $('#studio-generate').addEventListener('click', async () => {
 });
 $('#review-all').addEventListener('click',() => send('review-all',{}));
 $('#recommended-only').addEventListener('change',drawCards);
-profile.addEventListener('submit',event => {
+$('#goal-only').addEventListener('change',drawCards);
+profile.addEventListener('submit',async event => {
   event.preventDefault();
-  send('profile',Object.fromEntries(new FormData(profile)));
+  const first = needsProfile();
+  if (!await send('profile',Object.fromEntries(new FormData(profile)))) return;
+  if (first) {
+    drawNextSteps();
+    profile.hidden = true;
+    $('#setup-next').hidden = false;
+    $('#setup-next-title').focus({preventScroll:true});
+  } else show('home');
+  window.scrollTo(0,0);
 });
 activity.addEventListener('submit',event => {
   event.preventDefault();
@@ -375,9 +432,8 @@ try {
   state = await response.json();
   $('#mode').textContent = state.live ? 'Deep Agents 실행' : '로컬 데모';
   refreshChoices();
-  for (const [key,value] of Object.entries(state.profile)) profile.elements[key].value = value;
   drawInbox();
-  show('home');
+  if (needsProfile()) openProfile(); else show('home');
   drawCards();
   loadActivity();
   drawRuns();
