@@ -1,0 +1,100 @@
+import {createHash} from 'node:crypto';
+import {open, readdir} from 'node:fs/promises';
+import {join} from 'node:path';
+
+const maxBytes = 64 * 1024;
+const roles = ['대학생','대학원생','직장인','기타'];
+export const digest = value => createHash('sha256').update(value).digest('hex');
+
+export function sourceKey(value) {
+  const url = new URL(value);
+  if (!['http:','https:'].includes(url.protocol) || url.username || url.password) {
+    throw new Error('공식 공고의 HTTP(S) 주소를 입력하세요.');
+  }
+  url.hash = '';
+  for (const name of [...url.searchParams.keys()]) {
+    if (/^(utm_.+|fbclid|gclid)$/i.test(name)) url.searchParams.delete(name);
+  }
+  url.searchParams.sort();
+  return url.href;
+}
+
+export function parseNotice(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('파일에는 공고 객체 하나를 넣어 주세요.');
+  function read(name, limit, required = true) {
+    const input = value[name];
+    if (input == null && !required) return undefined;
+    if (typeof input !== 'string' || !input.trim() || input.trim().length > limit) {
+      throw new Error(name + ' 항목을 확인해 주세요.');
+    }
+    return input.trim();
+  }
+  function readList(name, required) {
+    const input = value[name];
+    if (input == null && !required) return undefined;
+    if (!Array.isArray(input) || input.length === 0 || input.length > 12 ||
+      input.some(item => typeof item !== 'string' || !item.trim() || item.trim().length > 32)) {
+      throw new Error(name + ' 항목을 확인해 주세요.');
+    }
+    return [...new Set(input.map(item => item.trim()))].sort();
+  }
+  function date(name) {
+    const input = read(name,10,false);
+    if (input === undefined) return;
+    const parsed = new Date(input + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input) || Number.isNaN(+parsed) || parsed.toISOString().slice(0,10) !== input) {
+      throw new Error(name + ' 날짜는 YYYY-MM-DD 형식으로 입력하세요.');
+    }
+    return input;
+  }
+  const source = read('source',1800);
+  sourceKey(source);
+  const opens = date('opens');
+  const closes = date('closes');
+  const closesTime = read('closesTime',5,false);
+  if (closesTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(closesTime)) throw new Error('closesTime은 HH:MM 형식으로 입력하세요.');
+  if (opens && closes && opens > closes) throw new Error('접수 시작일과 종료일의 순서를 확인해 주세요.');
+  const requires = readList('requires',false);
+  if (requires?.some(role => !roles.includes(role))) throw new Error('requires에 지원하는 프로필 상태를 입력하세요.');
+  return {
+    title:read('title',150), organization:read('organization',150), field:read('field',60),
+    skills:readList('skills',true), source, evidence:read('evidence',1500),
+    summary:read('summary',2000), action:read('action',250), opens, closes, closesTime, requires,
+    eligibilityCheck:read('eligibilityCheck',400,false),
+    officialSource:read('officialSource',60,false), eligibility:read('eligibility',900,false), officialTask:read('officialTask',900,false),
+    activitySchedule:read('activitySchedule',300,false) ?? (value.officialSource ? null : undefined),
+    ...(value.scheduleConflict === true && {scheduleConflict:true}),
+    ...(value.status === 'closed' && {status:'closed'}),
+  };
+}
+
+export const revisionKey = notice => digest(JSON.stringify({...parseNotice(notice),source:sourceKey(notice.source)}));
+
+export async function scanInbox(directory, receive) {
+  const entries = await readdir(directory,{withFileTypes:true});
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.json')) continue;
+    let handle;
+    let content;
+    try {
+      handle = await open(join(directory,entry.name),'r');
+      const buffer = Buffer.alloc(maxBytes + 1);
+      const {bytesRead} = await handle.read(buffer,0,buffer.length,0);
+      content = buffer.subarray(0,bytesRead);
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'EBUSY') continue;
+      throw error;
+    } finally {
+      await handle?.close();
+    }
+    await receive(entry.name, digest(content), () => {
+      if (content.length > maxBytes) throw new Error('공고 파일은 64KB 이하여야 합니다.');
+      const notice = parseNotice(JSON.parse(content.toString('utf8').replace(/^\uFEFF/,'')));
+      delete notice.officialSource;
+      delete notice.eligibility;
+      delete notice.officialTask;
+      delete notice.activitySchedule;
+      return notice;
+    });
+  }
+}

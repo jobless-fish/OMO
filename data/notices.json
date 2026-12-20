@@ -1,0 +1,240 @@
+[
+  {
+    "id": "festival",
+    "title": "체부동 골목길축제기획단",
+    "organization": "서울생활문화센터 체부",
+    "field": "문화·행사",
+    "skills": [
+      "기획",
+      "협업"
+    ],
+    "source": "https://ccasc.or.kr/program/?bmode=view&idx=170272287",
+    "evidence": "생활문화와 축제 기획에 관심 있는 시민 누구나",
+    "summary": "기획 경험이 없어도 시민이 골목길축제 기획에 참여할 수 있는 모집입니다.",
+    "status": "closed",
+    "action": "축제에서 맡아 보고 싶은 일과 이유를 한 문단 적기"
+  },
+  {
+    "id": "essay",
+    "title": "제22회 생활문예대상",
+    "organization": "좋은생각사람들",
+    "field": "문학·글쓰기",
+    "skills": [
+      "글쓰기",
+      "편집"
+    ],
+    "source": "https://culture.go.kr/portal/cltBnf/cltSup/view.do?rcrtSn=257911&menuNo=200104",
+    "evidence": "생활 수필(자유 주제)",
+    "summary": "참가 대상에 제한이 없는 생활 수필 공모입니다.",
+    "opens": "2026-12-01",
+    "closes": "2027-02-15",
+    "action": "일상에서 기억에 남는 장면 하나를 골라 수필의 첫 문단 쓰기"
+  },
+  {
+    "id": "mentor",
+    "title": "2027년 멘토링 교육봉사자 모집",
+    "organization": "구립신림청소년독서실",
+    "field": "교육·봉사",
+    "skills": [
+      "교육",
+      "소통"
+    ],
+    "source": "https://sygo1318.or.kr/layout/res/home.php?go=pds.list&num=923&pds_type=2",
+    "evidence": "친절하고 책임감 있는 태도를 갖춘 대학생, 직장인",
+    "summary": "청소년 멘토링에 참여할 교육봉사자를 모집합니다.",
+    "requires": [
+      "대학생",
+      "직장인"
+    ],
+    "action": "지도할 수 있는 주제와 첫 멘토링 활동을 각각 한 가지 적기"
+  },
+  {
+    "id": "policy",
+    "title": "2026 서울청년정책네트워크 신규 위원 모집",
+    "organization": "서울특별시",
+    "field": "지역사회·정책",
+    "skills": [
+      "정책제안",
+      "협업"
+    ],
+    "source": "https://news.seoul.go.kr/gov/archives/574138",
+    "evidence": "정책제안부터 분석·홍보·집행까지",
+    "summary": "서울 청년 정책의 제안과 실행 과정에 참여할 위원을 모집했습니다.",
+    "status": "closed",
+    "action": "생활 속 문제 하나와 서울시에서 시도할 개선안을 정리하기"
+  },
+  {
+    "id": "design",
+    "title": "제61회 대한민국디자인전람회",
+    "organization": "한국디자인진흥원",
+    "field": "디자인",
+    "skills": [
+      "디자인",
+      "기획"
+    ],
+    "source": "https://award.kidp.or.kr/images/The_61st_Korea_Design_Exhibition_2026_Official_Announcement.pdf",
+    "evidence": "출품자의 기본조건(자격요건)에 따라",
+    "summary": "일반, 청소년, 초대·추천 디자이너 부문으로 나뉘는 디자인 공모전입니다.",
+    "status": "closed",
+    "action": "디자인으로 해결할 문제를 정하고 해당 출품 부문의 조건 확인하기"
+  },
+  {
+    "id": "hackathon",
+    "title": "2026 LangChain Personal Agent Hackathon",
+    "organization": "LangChain KR · AIFactory",
+    "field": "IT·해커톤",
+    "skills": [
+      "개발",
+      "기획"
+    ],
+    "source": "https://aifactory.space/ko/competitions/9326",
+    "evidence": "한 사람의 업무·학습·생활을 돕는 AI 에이전트",
+    "summary": "Deep Agents로 개인의 업무나 생활을 돕는 에이전트를 만드는 해커톤입니다. 소개 본문과 하단 일정의 마감일 표기가 다릅니다.",
+    "opens": "2026-12-07",
+    "closes": "2026-12-21",
+    "scheduleConflict": true,
+    "action": "사용자 한 사람과 실제로 줄이고 싶은 반복 작업 하나 정하기"
+  },
+  {
+    "id": "chunman-art",
+    "title": "2027 천만아트포영 시각예술 공모",
+    "organization": "천만문화재단",
+    "field": "시각예술",
+    "skills": [
+      "미술",
+      "기획"
+    ],
+    "source": "https://chunman.or.kr/art/contest",
+    "evidence": "신청서(공지에 첨부된 지정 양식), 2) 포트폴리오(자유 양식, pdf)",
+    "summary": "차세대 시각예술 작가를 위한 창작 지원입니다. 포트폴리오를 제출하며 마감 시각은 18시입니다.",
+    "opens": "2026-11-16",
+    "closes": "2027-01-18",
+    "eligibilityCheck": "국내 대학·대학원 재학 여부 등 세부 자격을 확인해야 합니다.",
+    "action": "지원 자격을 확인한 뒤 포트폴리오에 담을 작품을 고르기"
+  },
+  {
+    "id": "dbew-2027",
+    "title": "제2회 DBEW Award 2027",
+    "organization": "국민대학교 · ADI Design Museum",
+    "field": "디자인",
+    "skills": [
+      "디자인",
+      "기획"
+    ],
+    "source": "https://www.dbewaward.com/media/pages/about-dbew-award/download/e1824fd2a8-1796034942/dbew-award-2027-guideline-kor.pdf",
+    "evidence": "공간·건축, 시각·커뮤니케이션, 프로덕트·서비스 등 5개 지원 분야",
+    "summary": "학생과 최근 졸업생이 디자인 작품을 출품할 수 있는 공모입니다. 작품당 참가비가 있습니다.",
+    "opens": "2026-12-01",
+    "closes": "2027-02-14",
+    "eligibilityCheck": "디자인 관련 학과 재학·졸업 시점과 지도 교육자 조건을 확인해야 합니다.",
+    "action": "디자인 세부 분야와 참가 조건을 확인하기"
+  },
+  {
+    "id": "osan-wings",
+    "title": "2027 오산청년봉사단 윙즈 추가 모집",
+    "organization": "오산시",
+    "field": "교육·봉사",
+    "skills": [
+      "협업",
+      "소통"
+    ],
+    "source": "https://eminwon.osan.go.kr/emwp/gov/mogaha/ntis/web/ofr/action/OfrAction.do?context=NTIS&homepage_pbs_yn=Y&jndinm=OfrNotAncmtEJB&method=selectOfrNotAncmt&methodnm=selectOfrNotAncmtRegst&not_ancmt_mgt_no=53491&subCheck=Y",
+    "evidence": "청년의 자원봉사 참여를 활성화하기 위하여",
+    "summary": "오산시에서 2027년 지역 자원봉사에 참여할 청년 단원을 추가 모집합니다.",
+    "opens": "2026-12-09",
+    "closes": "2027-01-15",
+    "eligibilityCheck": "공고의 청년 연령 및 지역 요건을 확인해야 합니다.",
+    "action": "신청 조건과 참여할 수 있는 활동 일정을 확인하기"
+  },
+  {
+    "id": "water-photo",
+    "title": "SDGs 사진 공모전 「물의 증언」",
+    "organization": "강원국제개발협력센터",
+    "field": "사진·영상",
+    "skills": [
+      "사진",
+      "기획"
+    ],
+    "source": "https://biochem.kangwon.ac.kr/biochem/community/undergraduate-notice.do?articleNo=581989&mode=view",
+    "evidence": "물의 가치와 수자원 보전의 중요성을 알리고",
+    "summary": "물과 수자원 보전을 주제로 사진을 제출하는 공모입니다.",
+    "opens": "2026-12-28",
+    "closes": "2027-01-17",
+    "eligibilityCheck": "공식 시행 공고에서 응모 대상과 작품 조건을 확인해야 합니다.",
+    "action": "물의 가치를 보여줄 촬영 주제 한 가지를 정하기"
+  },
+  {
+    "id": "jindo-song",
+    "title": "진도신비의바닷길축제 AI 창작 노래 영상 공모전",
+    "organization": "진도군 · 진도군축제추진위원회",
+    "field": "음악·영상",
+    "skills": [
+      "작사",
+      "영상",
+      "글쓰기"
+    ],
+    "source": "https://www.mokpo.ac.kr/bbs/www/148/136021/download.do",
+    "evidence": "국내외 누구나(지역 및 연령제한 없음)",
+    "summary": "진도 신비의바닷길을 주제로 직접 쓴 가사와 AI 작곡을 활용해 노래 영상을 제작합니다.",
+    "opens": "2026-12-09",
+    "closes": "2027-02-28",
+    "action": "신비의바닷길에 얽힌 장면 하나를 골라 가사 첫 소절을 써보기"
+  },
+  {
+    "id": "snu-moot",
+    "title": "2027 공익·인권 모의재판 경연대회",
+    "organization": "서울대학교 법학전문대학원 공익법률센터 등",
+    "field": "법·인권",
+    "skills": [
+      "토론",
+      "글쓰기",
+      "협업"
+    ],
+    "source": "https://www.snu.ac.kr/snunow/press?bbsidx=180947&fileidx=61490&md=down",
+    "evidence": "국내·외 대학(원)생 대상 3인 1팀으로 참가",
+    "summary": "가상의 공익·인권 사건을 팀으로 분석하고 변론합니다. 신청 마감 시각은 17시입니다.",
+    "opens": "2026-12-01",
+    "closes": "2026-12-24",
+    "requires": [
+      "대학생",
+      "대학원생"
+    ],
+    "eligibilityCheck": "3인 팀 구성과 공고일 기준 학적을 확인해야 합니다.",
+    "action": "3인 팀 구성과 문제 공개 일정을 확인하기"
+  },
+  {
+    "id": "chungcheong-volunteer",
+    "title": "2027 충청 유니버시아드대회 자원봉사 모집",
+    "organization": "2027 충청 유니버시아드대회 조직위원회",
+    "field": "국제행사·봉사",
+    "skills": [
+      "외국어",
+      "소통",
+      "협업"
+    ],
+    "source": "https://volunteer.2027chungcheong.com/kor/contents/20",
+    "evidence": "영어 안내 지원 · 경기진행보조 · 언론·방송·취재지원",
+    "summary": "국제 스포츠 행사에서 영어 안내, 경기 운영, 미디어 지원 등의 역할을 맡습니다.",
+    "opens": "2026-08-01",
+    "closes": "2026-12-31",
+    "eligibilityCheck": "출생일과 필수 교육 참여 가능 여부를 확인해야 합니다.",
+    "action": "희망하는 지원 분야와 필수 교육 일정을 확인하기"
+  },
+  {
+    "id": "seoul-trail",
+    "title": "제12기 서울둘레길 자원봉사아카데미 모집",
+    "organization": "서울둘레길",
+    "field": "환경·봉사",
+    "skills": [
+      "환경",
+      "협업"
+    ],
+    "source": "https://gil.seoul.go.kr/bbsctt/view.do?key=2304100032&sc_bbscttSn=2612040002",
+    "evidence": "서울둘레길을 완주한 경험이 있는 분",
+    "summary": "서울둘레길 유지·관리와 걷기 활동을 지원할 자원봉사자 모집입니다.",
+    "opens": "2026-12-10",
+    "closes": "2026-12-17",
+    "eligibilityCheck": "서울둘레길 완주 이력과 교육 참여 가능 여부를 확인해야 합니다.",
+    "action": "완주 이력과 활동 일정을 확인하기"
+  }
+]

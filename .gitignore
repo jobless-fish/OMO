@@ -1,0 +1,7 @@
+node_modules/
+.next-experience/
+.env
+.env.*
+!.env.example
+output/
+submissions/
