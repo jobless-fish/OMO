@@ -1529,6 +1529,7 @@ if (intro && host) {
 	for (const start of [startCore, startSatellites]) try {
 		start();
 	} catch (error) {
+		host.dataset.renderer = "none";
 		console.warn("OMO character could not start:", error);
 	}
 }

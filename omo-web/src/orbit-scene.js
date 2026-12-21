@@ -123,6 +123,7 @@ if (intro && host) {
     try {
       start();
     } catch (error) {
+      host.dataset.renderer = 'none';         // the page shows its drawn rings and text faces instead
       console.warn('OMO character could not start:', error);
     }
   }

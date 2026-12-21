@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>One More Orbit (OMO)</title><script>try { if (localStorage.getItem('omo-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch { /* storage may be blocked */ }</script><link rel="stylesheet" href="/fonts/pretendard.css"><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script><script type="module" src="/orbit-scene.js"></script></head>
-<body>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>One More Orbit (OMO)</title><script>try { if (localStorage.getItem('omo-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch { /* storage may be blocked */ }</script><link rel="stylesheet" href="/fonts/pretendard.css"><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js" onerror="delete document.body.dataset.loading"></script><script type="module" src="/orbit-scene.js" onerror="document.querySelector('#orbit-visual').dataset.renderer = 'none'"></script></head>
+<body data-loading>
 <div class="film" aria-hidden="true"><i></i><i></i><i></i></div>
 <aside class="sidebar" id="sidebar">
   <div class="sidebar-top">

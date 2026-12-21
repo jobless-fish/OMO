@@ -900,6 +900,7 @@ try {
   drawRuns();
   window.setInterval(refreshInbox,2500);
 } catch (error) {status.textContent = error.message;}
+delete document.body.dataset.loading;
 
 
 

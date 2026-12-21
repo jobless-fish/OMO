@@ -455,7 +455,7 @@ main:has(#home:not([hidden])){height:calc(100dvh - 53px);min-height:560px;paddin
 #intro[data-view="notices"] .orbit-visual{bottom:-62px}
 /* A message from the app takes the first place below, so the O stands on that. */
 #intro:not([data-view="home"]):has(+#status:not(:empty)) .orbit-visual{bottom:-19px}
-#intro:not([data-view="home"]) .orbit-core{display:none}
+#intro:is([data-view="notices"],[data-view="studio"],[data-view="outo"]) .orbit-core{display:none}
 #intro[data-view="notices"] .orbit-step.oppo,#intro[data-view="studio"] .orbit-step.obsio,#intro[data-view="outo"] .orbit-step.outo{position:absolute;left:50%;top:50%;width:var(--s,132px);height:var(--s,132px);padding:0;opacity:1;pointer-events:auto;cursor:default}
 #intro[data-view="notices"] .orbit-route,#intro[data-view="studio"] .orbit-route,#intro[data-view="outo"] .orbit-route{display:block;position:absolute;inset:0}
 #intro[data-view="notices"] .orbit-step:not(.oppo),#intro[data-view="studio"] .orbit-step:not(.obsio),#intro[data-view="outo"] .orbit-step:not(.outo){display:none}
@@ -464,3 +464,10 @@ main:has(#home:not([hidden])){height:calc(100dvh - 53px);min-height:560px;paddin
 #intro[data-view="notices"] #room-line{bottom:-30px}
 #room-line[hidden]{display:none}
 @media(max-width:810px){.intro:is([data-view="notices"],[data-view="studio"],[data-view="outo"]){--stand:92px;min-height:0!important}.intro:is([data-view="notices"],[data-view="studio"],[data-view="outo"]) .intro-copy{padding-right:96px}.intro:is([data-view="notices"],[data-view="studio"],[data-view="outo"]) .orbit-visual{right:2px}#intro #room-line{position:static;width:fit-content;margin-top:8px;padding:8px 12px;font-size:13px}}
+/* First load: nothing half-made is shown. The page appears with its data, the characters once they are drawn. */
+main{transition:opacity .35s}
+[data-loading] main{opacity:0}
+.orbit-visual{transition:opacity .6s}
+.orbit-visual:not([data-renderer]){opacity:0}
+.orbit-visual:not([data-renderer="none"]) .orbit-fallback{display:none}
+#intro[data-view="home"]:has(.orbit-visual:not([data-renderer])) #agent-live{visibility:hidden}
