@@ -13,6 +13,7 @@ function show(tab) {
   const page = {outo:'studio',welcome:'setup',profile:'setup'}[tab] || tab;
   for (const name of ['setup','home','notices','studio','portfolio','runs']) $('#' + name).hidden = name !== page;
   if (page === 'runs' && state) drawRuns();
+  drawRoom();
   for (const button of document.querySelectorAll('[data-tab]')) {
     button.setAttribute('aria-current',button.dataset.tab === (tab === 'welcome' ? 'profile' : tab) ? 'page' : 'false');
   }
@@ -20,6 +21,32 @@ function show(tab) {
   $('#subtitle').textContent = {welcome:'몇 가지만 알려주시면 나에게 맞는 공고와 아이디어를 준비할게요. 언제든 고칠 수 있어요.',profile:'바꾼 내용은 다음 추천과 아이디어부터 반영돼요.',home:'OMO가 내 목표에 맞는 공고를 찾고, 아이디어를 제출용 초안으로 발전시키는 데 도움을 줘요.',notices:'공고를 분야와 접수 상태별로 찾아보세요.',studio:'공고를 고르고 아이디어를 받아보세요. 마음에 드는 제안은 오토에게 넘길 수 있어요.',outo:'선택한 아이디어의 초안을 수정하고 Orbit Log에 저장합니다.',portfolio:'저장한 초안과 활동 기록, 포트폴리오가 모이는 곳이에요.',runs:'공고 원문, 판단 이유, 도구 호출과 승인 결과를 확인합니다.'}[tab];
 }
 const needsProfile = () => state.profileReady === false;
+// 공고 찾기, 아이디어 내기, 초안 만들기 화면에서 담당 O가 지금 상황을 한마디로 알려 줍니다.
+const roomLines = {
+  notices:() => {
+    if ($('#intro').dataset.orbit === 'oppo') return '공고를 확인하고 있어요. 잠시만요.';
+    const count = parseInt($('#recommendation-count').textContent,10) || 0;
+    if (count) return '맞는 ' + (jobsShown ? '채용 공고' : '공고') + '를 ' + count + '건 골라 뒀어요.';
+    return '아직 딱 맞는 ' + (jobsShown ? '채용 공고' : '공고') + '는 없어요.' + (state.nextOfficialAt ? ' ' + clock(state.nextOfficialAt) + '에 다시 볼게요.' : '');
+  },
+  studio:() => {
+    if ($('#intro').dataset.orbit === 'obsio') return '공고와 경험을 엮고 있어요. 잠시만요.';
+    const count = state.projects[studioChoice.value]?.ideas?.length;
+    return count ? '아이디어를 ' + Math.min(count,2) + '개 꺼내 뒀어요. 마음에 드는 걸 골라 주세요.' : '공고를 고르면 아이디어를 2개 낼게요.';
+  },
+  outo:() => {
+    if ($('#intro').dataset.orbit === 'outo') return '초안을 쓰고 있어요. 잠시만요.';
+    const project = state.projects[studioChoice.value];
+    if (project?.draft) return project.draft.saved ? '저장해 둔 초안이에요. 언제든 고칠 수 있어요.' : '초안을 써 뒀어요. 읽어 보고 저장해 주세요.';
+    return project?.ideas?.length ? '아이디어를 하나 골라 주시면 초안을 쓸게요.' : '옵시오가 아이디어를 내면 제가 초안을 쓸게요.';
+  },
+};
+function drawRoom() {
+  const line = state && roomLines[$('#intro').dataset.view]?.();
+  const bubble = $('#room-line');
+  bubble.hidden = !line;
+  if (line && bubble.textContent !== line) bubble.textContent = line;
+}
 function openProfile() {
   const first = needsProfile();
   status.textContent = '';
@@ -94,6 +121,7 @@ function drawAgent() {
   const intro = $('#intro');
   if (intro.dataset.orbit !== orbit) intro.dataset.orbit = orbit;
   drawDock();
+  drawRoom();
   const next = state.nextOfficialAt ? '다음 확인 ' + clock(state.nextOfficialAt) + ' KST' : '';
   const headline = work ? (({portfolio:'포트폴리오 작성 중',ideas:'옵시오가 경험 연결 중',production:'오토가 초안 제작 중'}[work.kind] || 'Deep Agents 판단 중'))
     : chatting ? 'ORBIT이 요청을 처리하는 중' : watching.length ? '오포가 공고 확인 중' : needsProfile() ? '내 정보를 기다리는 중' : state.officialEnabled ? '오포 자동 감시 중' : '로컬 데모';
@@ -415,6 +443,7 @@ function drawInbox() {
   $('#notices').classList.toggle('is-jobs',jobsShown);
   $('#notice-heading').textContent = jobsShown ? '공공기관 채용' : '공식 공고';
   $('#recommendation-count').textContent = recommendations.length + '건';
+  drawRoom();
   $('#auto-recommendations').innerHTML = recommendations.map(item => {
     const decision = currentDecision(item);
     return '<article class="auto-card"><p class="tag"><span class="persona oppo">OMO ⚡</span>' + escape(item.organization) + (daysRemaining(item) ? ' · ' + escape(daysRemaining(item)) : '') + '</p><h3>' + escape(item.title) + '</h3><p class="agent-detail">' +
@@ -514,6 +543,7 @@ function drawStudio() {
   const notice = state.notices.find(item=>item.id === id);
   const project = state.projects[id];
   drawHandoffs(notice,project);
+  drawRoom();
   $('#studio-source').innerHTML = notice ? '<a href="' + escape(notice.source) + '" target="_blank" rel="noopener">공식 공고 보기</a>' : '';
   $('#studio-ideas').innerHTML = (project?.ideas || []).slice(0,2).map(idea =>
     '<article class="idea-card"><h3>' + escape(idea.title) + '</h3><p>' + escape(idea.pitch) + '</p><dl><dt>공고와 연결</dt><dd>' + escape(idea.fit) +
@@ -543,7 +573,7 @@ function drawArchive() {
   const opened = shown.find(item => item.id === openedItem) || shown[0];
   const row = (item,detail) => '<button type="button" data-open-item="' + escape(item.id) + '" aria-current="' + (onPage && item === opened) + '"><i class="kind ' + escape(item.kind) + '" aria-hidden="true"></i><span><strong>' + escape(item.title) + '</strong><small>' + escape(detail) + '</small></span></button>';
   put($('#side-library'),items.slice(0,5).map(item => row(item,kindName(item) + (item.at ? ' · ' + fullTime(item.at) : ''))).join('') || '<p>저장한 자료가 여기에 모여요.</p>');
-  for (const button of document.querySelectorAll('[data-kind]')) button.setAttribute('aria-pressed',button.dataset.kind === libraryKind);
+  for (const button of document.querySelectorAll('#portfolio [data-kind]')) button.setAttribute('aria-pressed',button.dataset.kind === libraryKind);
   put($('#archive-list'),shown.map(item => '<li>' + row(item,[kindName(item),item.at && fullTime(item.at),item.demo && '데모'].filter(Boolean).join(' · ')) + '</li>').join(''));
   const notice = opened?.kind === 'production' && state.notices.find(item => item.id === opened.notice);
   put($('#archive-reader'),!opened ? '<div class="library-empty"><h3>' + (items.length ? '이 종류의 자료는 아직 없어요' : '아직 저장한 자료가 없어요') + '</h3><p>홈에서 ORBIT에게 초안을 부탁하고 저장하면 여기에 모여요.</p><button type="button" class="primary" data-jump="home">ORBIT에게 말하기</button></div>' :
@@ -670,6 +700,11 @@ async function send(path,input) {
   const buttons = [...document.querySelectorAll('button')];
   buttons.forEach(button => button.disabled = true);
   status.textContent = '처리 중입니다.';
+  // The O in charge starts working at once, without waiting for the next refresh.
+  if (['ideas','production','review'].includes(path)) {
+    state.activeWork = {kind:path,title:state.notices.find(item => item.id === input.id)?.title || ''};
+    drawAgent();
+  }
   try {
     const response = await fetch('/api/' + path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
     const result = await response.json();
@@ -698,6 +733,7 @@ async function send(path,input) {
     return false;
   } finally {
     busy = false;
+    if (['ideas','production','review'].includes(path)) { state.activeWork = null; drawAgent(); }
     buttons.forEach(button => button.disabled = false);
   }
 }
@@ -756,7 +792,7 @@ document.addEventListener('click', event => {
     if (destination === 'studio' || destination === 'outo') loadStudio();
     if (destination === 'portfolio') drawArchive();
     window.scrollTo(0,0);
-    if (destination === 'outo') $('#production-title').focus();
+    if (destination === 'outo') $('#production-title').focus({preventScroll:true});
   }
   if (Object.hasOwn(button.dataset,'editProfile')) {
     if (state) openProfile();

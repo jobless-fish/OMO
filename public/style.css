@@ -449,3 +449,18 @@ main:has(#home:not([hidden])){height:calc(100dvh - 53px);min-height:560px;paddin
 @media(max-width:690px){.orbit-route .dock-name{display:none}}
 /* While the window is being resized an O may still be on its way back from the wider orbit. */
 #intro[data-view="home"]{overflow-x:clip}
+/* Notices, ideas and drafts: the O in charge stands on the first panel and says how things are. */
+.intro:is([data-view="notices"],[data-view="studio"],[data-view="outo"]){--stand:132px;overflow:visible;min-height:118px!important;z-index:2}
+.intro:is([data-view="notices"],[data-view="studio"],[data-view="outo"]) .orbit-visual{display:block!important;position:absolute;right:18px;bottom:-27px;width:var(--stand);height:var(--stand);margin:0;pointer-events:none}
+#intro[data-view="notices"] .orbit-visual{bottom:-62px}
+/* A message from the app takes the first place below, so the O stands on that. */
+#intro:not([data-view="home"]):has(+#status:not(:empty)) .orbit-visual{bottom:-19px}
+#intro:not([data-view="home"]) .orbit-core{display:none}
+#intro[data-view="notices"] .orbit-step.oppo,#intro[data-view="studio"] .orbit-step.obsio,#intro[data-view="outo"] .orbit-step.outo{position:absolute;left:50%;top:50%;width:var(--s,132px);height:var(--s,132px);padding:0;opacity:1;pointer-events:auto;cursor:default}
+#intro[data-view="notices"] .orbit-route,#intro[data-view="studio"] .orbit-route,#intro[data-view="outo"] .orbit-route{display:block;position:absolute;inset:0}
+#intro[data-view="notices"] .orbit-step:not(.oppo),#intro[data-view="studio"] .orbit-step:not(.obsio),#intro[data-view="outo"] .orbit-step:not(.outo){display:none}
+#intro:not([data-view="home"]) .dock-name{display:none}
+#room-line{position:absolute;right:calc(var(--stand,132px) + 26px);bottom:16px;margin:0;max-width:330px;padding:10px 15px;border:1px solid light-dark(#dcd4fa,#4b3f80);border-radius:16px 16px 4px 16px;background:light-dark(#fff,#1e1838);color:light-dark(#33333d,#e6e1f6);font-size:14px;font-weight:600;word-break:keep-all}
+#intro[data-view="notices"] #room-line{bottom:-30px}
+#room-line[hidden]{display:none}
+@media(max-width:810px){.intro:is([data-view="notices"],[data-view="studio"],[data-view="outo"]){--stand:92px;min-height:0!important}.intro:is([data-view="notices"],[data-view="studio"],[data-view="outo"]) .intro-copy{padding-right:96px}.intro:is([data-view="notices"],[data-view="studio"],[data-view="outo"]) .orbit-visual{right:2px}#intro #room-line{position:static;width:fit-content;margin-top:8px;padding:8px 12px;font-size:13px}}

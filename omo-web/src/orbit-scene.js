@@ -97,8 +97,10 @@ function startSatellites() {
     const desk = [...document.querySelectorAll('#chat-log .work-stage')].at(-1)?.dataset.worker;
     return [desk, intro.dataset.orbit].find((name) => steps[name]) ?? null;
   };
-  const follow = startFlight({ trio, host, core: $('.orbit-core'), path: $('.orbit-path'), workerOf });
-  new MutationObserver(follow).observe(intro, { attributes: true, attributeFilter: ['data-orbit'] });
+  // These pages belong to one character each.
+  const roomOf = () => ({ notices: 'oppo', studio: 'obsio', outo: 'outo' })[intro.dataset.view] ?? null;
+  const follow = startFlight({ trio, host, core: $('.orbit-core'), path: $('.orbit-path'), workerOf, roomOf });
+  new MutationObserver(follow).observe(intro, { attributes: true, attributeFilter: ['data-orbit', 'data-view'] });
   for (const [name, step] of Object.entries(steps)) {
     step.addEventListener('pointerenter', () => trio.hop(name));
     step.addEventListener('focus', () => trio.hop(name));

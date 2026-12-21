@@ -1219,6 +1219,8 @@ var Satellites = class {
 * Oppo, Obsio and Outo drift around ORBIT. Whoever is given work takes the middle, and ORBIT
 * waits on the orbit in that character's place until the work is done.
 *
+* On the pages for notices, ideas and drafts only the character in charge is there, standing still.
+*
 * Only transforms change, so the page is never laid out again because of the movement.
 */
 var TURN = Math.PI * 2 / 48;
@@ -1228,7 +1230,7 @@ var DROP = .1;
 var MIDDLE = 1.7;
 var ASIDE = .56;
 var clamp = (value, low, high) => Math.min(Math.max(value, low), high);
-function startFlight({ trio, host, core, path, workerOf }) {
+function startFlight({ trio, host, core, path, workerOf, roomOf }) {
 	const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 	const names = trio.cast.map(({ name }) => name);
 	const cast = trio.cast.map(({ name, slot, satellite }) => ({
@@ -1245,6 +1247,7 @@ function startFlight({ trio, host, core, path, workerOf }) {
 	let height = 0;
 	let angle = Math.PI * .5;
 	let worker = null;
+	let room = null;
 	let resting = false;
 	let seen = false;
 	let frame;
@@ -1252,7 +1255,7 @@ function startFlight({ trio, host, core, path, workerOf }) {
 	function measure() {
 		width = host.clientWidth;
 		height = host.clientHeight;
-		const size = Math.round(height * SIZE);
+		const size = Math.round(height * (room ? 1 : SIZE));
 		host.style.setProperty("--s", `${size}px`);
 		host.style.setProperty("--c", `${Math.round(height)}px`);
 		const [rx, ry] = radii();
@@ -1279,6 +1282,23 @@ function startFlight({ trio, host, core, path, workerOf }) {
 		};
 	}
 	function step(actor, dt, now) {
+		if (room) {
+			if (actor.name !== room) return;
+			Object.assign(actor, {
+				x: 0,
+				y: 0,
+				vx: 0,
+				vy: 0,
+				size: 1
+			});
+			Object.assign(actor.satellite, {
+				lean: 0,
+				zoom: 1,
+				busy: worker === room
+			});
+			actor.element.style.transform = "translate(-50%, -50%)";
+			return;
+		}
 		const index = names.indexOf(actor.name);
 		const inMiddle = worker ? actor.name === worker : actor === orbit;
 		const place = inMiddle ? {
@@ -1336,6 +1356,16 @@ function startFlight({ trio, host, core, path, workerOf }) {
 		}
 	}
 	function assign() {
+		const owner = roomOf();
+		if (owner !== room) {
+			room = owner;
+			host.dataset.room = room ?? "";
+			resting = false;
+			for (const actor of actors) actor.x = void 0;
+			for (const { name, element } of cast) element.tabIndex = name === room ? -1 : 0;
+			measure();
+			if (room) trio.hop(room);
+		}
 		const next = workerOf();
 		if (next === worker) return;
 		worker = next;
@@ -1464,16 +1494,22 @@ function startSatellites() {
 	const workerOf = () => {
 		return [[...document.querySelectorAll("#chat-log .work-stage")].at(-1)?.dataset.worker, intro.dataset.orbit].find((name) => steps[name]) ?? null;
 	};
+	const roomOf = () => ({
+		notices: "oppo",
+		studio: "obsio",
+		outo: "outo"
+	})[intro.dataset.view] ?? null;
 	const follow = startFlight({
 		trio,
 		host,
 		core: $(".orbit-core"),
 		path: $(".orbit-path"),
-		workerOf
+		workerOf,
+		roomOf
 	});
 	new MutationObserver(follow).observe(intro, {
 		attributes: true,
-		attributeFilter: ["data-orbit"]
+		attributeFilter: ["data-orbit", "data-view"]
 	});
 	for (const [name, step] of Object.entries(steps)) {
 		step.addEventListener("pointerenter", () => trio.hop(name));

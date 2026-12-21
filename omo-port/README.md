@@ -18,6 +18,7 @@
 | `#orbit-visual` | 넷이 함께 움직이는 장면. 안에 `.orbit-path`(궤도 선), `.orbit-core`, `.orbit-route`가 있어야 함 |
 | `.orbit-core` 안의 `#orbit-canvas` | ORBIT이 그려지는 자리 |
 | `#intro[data-orbit]` (`idle`/`oppo`/`obsio`/`outo`) | 브리핑 문장, ORBIT 반응 |
+| `#intro[data-view]` (`notices`/`studio`/`outo`) | 이 화면에서는 담당 위성(오포/옵시오/오토)만 크게 서 있음 |
 | `#agent-live`, `#recommendation-count`, `#official-sources` | 브리핑 내용 |
 | `.orbit-step.oppo/.obsio/.outo`의 `.orbit-face`, `is-active` | ORBIT 둘레를 도는 세 위성과 활성 표시 |
 | `#chat-log` 안의 `.work-stage[data-worker]` | 있는 동안 해당 위성이 가운데로 들어오고 ORBIT은 그 궤도 자리로 비켜남. 없으면 `#intro[data-orbit]`을 따름 |
