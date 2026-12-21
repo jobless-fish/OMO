@@ -252,3 +252,13 @@ test('비밀번호를 정하면 모든 주소를 막고, 하루 한도를 넘은
   assert.equal(state.inboxDirectory,'');
   assert.equal((await post('chat-reset',{},login('열려라 참깨'))).status,429);
 }));
+
+test('마감이 임박한 공모는 AI 작업 순서를 확인하기 전에는 추천하거나 준비하지 않는다',() => withServer({saved:ready},async ({state,drop}) => {
+  const tomorrow = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date(Date.now() + 86400000));
+  await drop('soon.json',{...incoming,source:'https://example.org/soon',closes:tomorrow});
+  const seen = await until(state,current => current.runs.some(run => run.file === 'soon.json'));
+  const run = seen.runs.find(item => item.file === 'soon.json');
+  assert.equal(run.status,'hold');
+  assert.match(run.reason,/마감이 가까워/);
+  assert.equal(seen.ahead.length,0);
+}));

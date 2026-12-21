@@ -471,3 +471,14 @@ main{transition:opacity .35s}
 .orbit-visual:not([data-renderer]){opacity:0}
 .orbit-visual:not([data-renderer="none"]) .orbit-fallback{display:none}
 #intro[data-view="home"]:has(.orbit-visual:not([data-renderer])) #agent-live{visibility:hidden}
+
+/* AI work plan on a notice close to its deadline */
+.rush{margin:4px 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+.rush summary{cursor:pointer;font-size:13px;color:var(--accent)}
+.rush[open] summary{margin-bottom:8px}
+.rush ol{margin:0;padding-left:20px}
+.rush li{margin:12px 0 0;overflow-wrap:anywhere}
+.rush pre{max-height:220px;overflow:auto;margin:6px 0;padding:10px;border-radius:8px;background:light-dark(#f7f7fa,#110d20);font:13px/1.6 inherit;font-family:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.rush li .secondary{margin:6px 0 0}
+.chat-cards:has(.rush[open]){align-items:start}
+.chat-card:has(.rush[open]){grid-column:1/-1}

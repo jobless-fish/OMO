@@ -96,6 +96,17 @@ function daysRemaining(item) {
   return days ? 'D-' + days : '오늘 마감';
 }
 
+const timeMarkup = decision => decision?.time ? '<p class="secondary">' + escape(decision.time) + '</p>' : '';
+const spent = minutes => [Math.floor(minutes / 60) && Math.floor(minutes / 60) + '시간',minutes % 60 && minutes % 60 + '분'].filter(Boolean).join(' ');
+// Lists are drawn afresh after each collection; what the user has unfolded stays unfolded.
+function redraw(list,markup) {
+  const open = new Set([...list.querySelectorAll('[data-fold]')].filter(item => item.open).map(item => item.dataset.fold));
+  list.innerHTML = markup;
+  for (const item of list.querySelectorAll('[data-fold]')) item.open = open.has(item.dataset.fold);
+}
+const rushMarkup = (decision,id) => !decision?.rush ? '' : '<details class="rush" data-fold="rush-' + escape(id) + '"><summary><strong>AI로 하면 가능</strong> · ' + decision.rush.steps.length + '단계 · 약 ' + escape(spent(decision.rush.minutes)) + '</summary><p>' + escape(decision.rush.reason) + '</p>' +
+  '<p class="secondary">' + escape(decision.rush.aiRule === 'allowed' ? '공고에서 확인한 AI 규정 · “' + decision.rush.aiRuleQuote + '”' : '수집한 공고 글에서는 AI 사용 규정을 찾지 못했어요. 제출 전에 원문을 확인해 주세요.') + '</p><ol>' +
+  decision.rush.steps.map(step => '<li><strong>' + escape(step.title) + '</strong> <span class="secondary">' + escape(spent(step.minutes)) + '</span><pre>' + escape(step.prompt) + '</pre><button type="button" data-copy-prompt>프롬프트 복사</button><p class="secondary">확인할 점 · ' + escape(step.check) + '</p></li>').join('') + '</ol></details>';
 const confirmMarkup = decision => decision.confirm?.length ? '<p class="secondary">지원 전 직접 확인 · ' + escape(decision.confirm.join(', ')) + '</p>' : '';
 function scheduleMarkup(item) {
   const apply = item.opens && item.closes ? item.opens + ' ~ ' + item.closes + (item.closesTime ? ' ' + item.closesTime + ' KST' : '') : '미확인';
@@ -117,13 +128,13 @@ function drawDock() {
 function drawAgent() {
   const work = state.activeWork;
   const watching = state.officialSources.filter(source => source.status === 'collecting');
-  const orbit = work ? ({ideas:'obsio',production:'outo',portfolio:'outo'}[work.kind] || 'oppo') : watching.length ? 'oppo' : 'idle';
+  const orbit = work ? ({ideas:'obsio',rush:'outo',production:'outo',portfolio:'outo'}[work.kind] || 'oppo') : watching.length ? 'oppo' : 'idle';
   const intro = $('#intro');
   if (intro.dataset.orbit !== orbit) intro.dataset.orbit = orbit;
   drawDock();
   drawRoom();
   const next = state.nextOfficialAt ? '다음 확인 ' + clock(state.nextOfficialAt) + ' KST' : '';
-  const headline = work ? (({portfolio:'포트폴리오 작성 중',ideas:'옵시오가 경험 연결 중',production:'오토가 초안 제작 중'}[work.kind] || 'Deep Agents 판단 중'))
+  const headline = work ? (({portfolio:'포트폴리오 작성 중',ideas:'옵시오가 경험 연결 중',rush:'오토가 AI 작업 순서 짜는 중',production:'오토가 초안 제작 중'}[work.kind] || 'Deep Agents 판단 중'))
     : chatting ? 'ORBIT이 요청을 처리하는 중' : watching.length ? '오포가 공고 확인 중' : needsProfile() ? '내 정보를 기다리는 중' : state.officialEnabled ? '오포 자동 감시 중' : '로컬 데모';
   const detail = work?.title || (watching.length ? watching.map(source=>source.name).join(' · ') : next);
   $('#setup-reminder').hidden = !needsProfile();
@@ -167,10 +178,10 @@ const chatLog = $('#chat-log');
 const chatInput = $('#chat-input');
 const starters = ['나한테 맞는 공고 찾아줘','나한테 맞는 인턴·채용 찾아줘','지금 지원할 만한 공고로 초안까지 잡아줘','내 활동으로 포트폴리오 만들어줘','내가 한 활동을 기록하고 싶어'];
 const firstTalk = ['개발 역량을 키우고 싶어. 교육생이고 일주일에 4시간 쓸 수 있어','OMO는 뭘 해줘?'];
-const personas = {find:['oppo','오포'],jobs:['oppo','오포'],review:['oppo','오포'],ideas:['obsio','옵시오'],production:['outo','오토'],portfolio:['outo','오토']};
+const personas = {find:['oppo','오포'],jobs:['oppo','오포'],review:['oppo','오포'],rush:['outo','오토'],ideas:['obsio','옵시오'],production:['outo','오토'],portfolio:['outo','오토']};
 const stepText = {
   find:title => '‘' + title + '’에 맞는 공고 찾기', jobs:title => '‘' + title + '’에 맞는 채용 찾기', review:title => '「' + title + '」 자격과 활동 내용 확인',
-  ideas:title => '「' + title + '」와 내 경험 연결', production:title => '「' + title + '」 초안 쓰기', portfolio:title => '「' + title + '」 활동 기록 정리',
+  rush:title => '「' + title + '」 남은 시간 안에 끝낼 작업 순서 짜기', ideas:title => '「' + title + '」와 내 경험 연결', production:title => '「' + title + '」 초안 쓰기', portfolio:title => '「' + title + '」 활동 기록 정리',
 };
 const say = (text,label) => '<button type="button" data-say="' + escape(text) + '">' + escape(label) + '</button>';
 const prose = text => escape(text.trim()).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>');
@@ -208,8 +219,8 @@ const cardMarkup = {
   notices:part => part.items.map((item,index) => {
     const tone = {recommended:'추천',candidate:'검토 전 후보',hold:'보류'}[item.status];
     const close = item.closes ? item.closes + (item.closesTime ? ' ' + item.closesTime : '') + ' 마감' + (daysRemaining(item) ? ' · ' + daysRemaining(item) : '') : '마감일 미확인';
-    return '<article class="chat-card"><p class="tag">' + (index + 1) + ' · ' + tone + ' · ' + escape(close) + '</p><h3>' + escape(item.title) + '</h3>' + (item.job ? '<p class="secondary">' + escape([item.organization,item.job.type,item.job.region].filter(Boolean).join(' · ')) + '</p>' : '') + '<p>' + escape(item.reason) + '</p>' +
-      confirmMarkup(item) + '<div class="actions">' + (item.job && /출생 연도/.test(item.reason) ? '<button type="button" data-edit-profile>출생 연도 넣기</button>' : '') + (item.status === 'hold' || item.job ? '' : say('「' + item.title + '」로 아이디어 내줘','아이디어 내기')) +
+    return '<article class="chat-card"><p class="tag">' + (index + 1) + ' · ' + tone + ' · ' + escape(close) + '</p><h3>' + escape(item.title) + '</h3>' + (item.job ? '<p class="secondary">' + escape([item.organization,item.job.type,item.job.region].filter(Boolean).join(' · ')) + '</p>' : '') + '<p>' + escape(item.reason) + '</p>' + timeMarkup(item) +
+      confirmMarkup(item) + rushMarkup(item,item.id) + '<div class="actions">' + (item.job && /출생 연도/.test(item.reason) ? '<button type="button" data-edit-profile>출생 연도 넣기</button>' : '') + (item.status === 'hold' || item.job ? '' : say('「' + item.title + '」로 아이디어 내줘','아이디어 내기')) +
       '<a href="' + escape(item.source) + '" target="_blank" rel="noopener">공식 공고</a></div></article>';
   }).join(''),
   ideas:part => part.ideas.map((idea,index) => {
@@ -250,7 +261,7 @@ function deskMarkup(part) {
     const past = (state.archive || []).filter(item => item.kind === 'portfolio' && !item.demo).slice(0,2).map(item => item.title);
     return '<div class="desk-link"><ul>' + (past.length ? past : ['목표 · ' + state.profile.goal]).map(deskLine).join('') + '</ul><span><b></b><b></b><b></b></span><ul>' + deskLine(part.title) + '</ul></div>';
   }
-  const parts = part.kind === 'portfolio' ? ['맡은 역할','내가 한 일','확인한 결과'] : ['풀 문제','방법','첫 주에 할 일'];
+  const parts = part.kind === 'portfolio' ? ['맡은 역할','내가 한 일','확인한 결과'] : ['풀 문제','방법','할 일'];
   return '<ol class="desk-draft">' + parts.map(name => '<li><strong>' + name + '</strong><i></i><i></i></li>').join('') + '</ol>';
 }
 function stageMarkup(part) {
@@ -444,13 +455,13 @@ function drawInbox() {
   $('#notice-heading').textContent = jobsShown ? '공공기관 채용' : '공식 공고';
   $('#recommendation-count').textContent = recommendations.length + '건';
   drawRoom();
-  $('#auto-recommendations').innerHTML = recommendations.map(item => {
+  redraw($('#auto-recommendations'),recommendations.map(item => {
     const decision = currentDecision(item);
     return '<article class="auto-card"><p class="tag"><span class="persona oppo">OMO ⚡</span>' + escape(item.organization) + (daysRemaining(item) ? ' · ' + escape(daysRemaining(item)) : '') + '</p><h3>' + escape(item.title) + '</h3><p class="agent-detail">' +
-      escape(decision.detail || decision.reason) + '</p>' + scheduleMarkup(item) + '<p>첫 행동 · ' + escape(decision.action) +
-      '</p>' + confirmMarkup(decision) + '<div class="actions"><a href="' + escape(item.source) + '" target="_blank" rel="noopener">공식 공고</a>' +
+      escape(decision.detail || decision.reason) + '</p>' + scheduleMarkup(item) + timeMarkup(decision) + '<p>첫 행동 · ' + escape(decision.action) +
+      '</p>' + confirmMarkup(decision) + rushMarkup(decision,item.id) + '<div class="actions"><a href="' + escape(item.source) + '" target="_blank" rel="noopener">공식 공고</a>' +
       (item.job ? '' : '<button class="primary" data-studio="' + item.id + '">옵시오에게 넘기기</button><button data-activity="' + item.id + '">활동 기록</button>') + '</div></article>';
-  }).join('') || '<div class="inbox-empty"><span class="empty-mark" aria-hidden="true">⌕</span><div><strong>지금은 추천할 ' + (jobsShown ? '채용이' : '새 공고가') + ' 없어요</strong><p>목표와 지원 조건이 맞는 공고를 찾으면 여기에 표시합니다.</p><button type="button" class="text-button" data-edit-profile>내 목표 확인</button></div></div>';
+  }).join('') || '<div class="inbox-empty"><span class="empty-mark" aria-hidden="true">⌕</span><div><strong>지금은 추천할 ' + (jobsShown ? '채용이' : '새 공고가') + ' 없어요</strong><p>목표와 지원 조건이 맞는 공고를 찾으면 여기에 표시합니다.</p><button type="button" class="text-button" data-edit-profile>내 목표 확인</button></div></div>');
 }
 function refreshChoices() {
   const goalChoices = $('#goal-choices');
@@ -488,7 +499,7 @@ function drawCards() {
     .filter(item => Boolean(item.job) === jobsShown && visibleInCatalog(item) && inWindow(item) && (!field || item.field === field) && (!recommendedOnly || isRecommended(item)) && (!goalOnly || fitsGoal(item)))
     .sort((a,b) => Number(isRecommended(b)) - Number(isRecommended(a)) || Number(fitsGoal(b)) - Number(fitsGoal(a)));
   $('#notice-count').textContent = list.length + '개';
-  $('#cards').innerHTML = list.map(item => {
+  redraw($('#cards'),list.map(item => {
     const decision = currentDecision(item);
     const intake = intakeStatus(item);
     const timing = {closed:'종료 공고', unverified:'일정 확인 필요', upcoming:'접수 예정 ' + item.opens, open:'접수 중 · ' + item.closes + ' 마감'}[intake];
@@ -497,14 +508,14 @@ function drawCards() {
       ${item.officialSource ? scheduleMarkup(item) : ''}
       ${item.skills.length ? '<p class="secondary">연결 역량 · ' + escape(item.skills.join(', ')) + '</p>' : ''}
       ${decision ? `<div class="result"><strong>${decision.historical ? '과거 공고 재생 · ' : ''}${labels[decision.status]}</strong>
-      <p>${escape(decision.reason)}</p>${decision.action ? '<p>첫 행동 · ' + escape(decision.action) + '</p>' : ''}${confirmMarkup(decision)}
+      <p>${escape(decision.reason)}</p>${timeMarkup(decision)}${decision.action ? '<p>첫 행동 · ' + escape(decision.action) + '</p>' : ''}${confirmMarkup(decision)}${rushMarkup(decision,item.id)}
       ${decision.detail && decision.detail !== decision.reason ? '<p class="agent-detail">' + escape(decision.detail) + '</p>' : ''}
       <details class="evidence"><summary>공고 근거</summary><blockquote>${escape(item.evidence)}</blockquote></details></div>` : ''}
       <div class="actions"><a href="${escape(item.source)}" target="_blank" rel="noopener">공식 공고</a>
       ${item.job ? '' : '<button data-review="' + item.id + '">판단 요청</button><button data-studio="' + item.id + '">옵시오에게 넘기기</button>'}
       ${item.id === 'festival' ? '<button data-review="festival" data-historical="true">과거 사례 재생</button>' : ''}
       ${decision?.status === 'recommended' && !item.job ? '<button data-activity="' + item.id + '">활동 기록</button>' : ''}</div></article>`;
-  }).join('') || '<p>현재 조건에 표시할 공고가 없습니다.</p>';
+  }).join('') || '<p>현재 조건에 표시할 공고가 없습니다.</p>');
 }
 const studioChoice = $('#studio-notice');
 function loadStudio(id = studioChoice.value) {
@@ -740,6 +751,14 @@ async function send(path,input) {
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
+  if ('copyPrompt' in button.dataset) {
+    const prompt = button.previousElementSibling;
+    navigator.clipboard.writeText(prompt.textContent).then(() => {
+      button.textContent = '복사했어요';
+      setTimeout(() => { button.textContent = '프롬프트 복사'; },1600);
+    },() => { getSelection().selectAllChildren(prompt); button.textContent = '선택했어요. Ctrl+C로 복사하세요'; });
+    return;
+  }
   if (button.dataset.ask) { show('home'); window.scrollTo(0,0); void talk(button.dataset.ask); return; }
   if (button.dataset.dismissAhead) { void changeChat('ahead-dismiss',{id:button.dataset.dismissAhead}); return; }
   if (button.dataset.viewFolio) { openFolio(button.dataset.viewFolio); return; }

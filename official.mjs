@@ -200,6 +200,15 @@ function readPosting(source,entry,$) {
   });
 }
 
+// AIFactory sometimes sends a page with the end of its text missing. The saved, longer text still stands then;
+// reading the cut one as a new version made the same notice come up again and again.
+export function keepFullText(before,after) {
+  const shorter = before?.officialTask && after.officialTask && before.officialTask.length > after.officialTask.length && before.officialTask.startsWith(after.officialTask);
+  if (!shorter || ['title','opens','closes','closesTime'].some(key => before[key] !== after[key]) || (after.eligibility && after.eligibility !== before.eligibility)) return after;
+  const {id,...full} = before;
+  return full;
+}
+
 export function readOfficial(source,entry,html) {
   const $ = readHtml(html);
   if (source.kind === 'job') return readPosting(source,entry,$);

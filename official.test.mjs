@@ -218,3 +218,14 @@ test('채용과 공모 중 무엇을 찾는지는 사용자가 쓴 말로 정한
   assert.deepEqual(askedFor('비정규직 채용 공고'),{kind:'job',employment:undefined});
   assert.equal(askedFor('교육 쪽으로 다시 찾아줘'),undefined);
 });
+
+import {keepFullText} from './official.mjs';
+test('본문 끝이 잘린 채 다시 온 공고는 새 버전으로 보지 않는다', () => {
+  const full = {title:'AI 대회',opens:'2026-12-11',closes:'2027-01-07',eligibility:'누구나',officialTask:'대회 개요 연구 문제를 풉니다. 트랙 1 상세 내용'};
+  const cut = {...full,officialTask:'대회 개요 연구 문제를 풉니다.'};
+  assert.deepEqual(keepFullText({id:'a',...full},cut),full);
+  assert.equal(keepFullText({id:'a',...cut},full),full);
+  assert.equal(keepFullText({id:'a',...full},{...cut,closes:'2027-01-10'}).closes,'2027-01-10');
+  assert.equal(keepFullText({id:'a',...full},{...cut,eligibility:'대학생'}).eligibility,'대학생');
+  assert.equal(keepFullText(undefined,cut),cut);
+});

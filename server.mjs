@@ -3,12 +3,12 @@ import {mkdir, readFile, writeFile, rename} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createHash, randomUUID, timingSafeEqual} from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
-import {notices, goals, today, evaluate, portfolio, productionPreview, useDeepAgent, officialPolicyVersion, experienceSection} from './agent.mjs';
+import {notices, goals, today, evaluate, portfolio, productionPreview, useDeepAgent, officialPolicyVersion, planFor, timeLeft, experienceSection} from './agent.mjs';
 import {notTyped, orbitTurn} from './chat.mjs';
 import {folioMarkdown, folioPage, folioStyles, inventedNumbers, recordSections} from './folio.mjs';
 import {digest, noticeChanges, revisionKey, scanInbox, sourceKey} from './inbox.mjs';
 import {askedFor, hasEmployment, shortRegion} from './jobs.mjs';
-import {collectOfficial, officialSources, refreshOfficialNotice} from './official.mjs';
+import {collectOfficial, officialSources, refreshOfficialNotice, keepFullText} from './official.mjs';
 
 const directory = resolve(process.env.EXPERIENCE_DATA_DIR || '.next-experience');
 await mkdir(directory, {recursive:true});
@@ -127,7 +127,7 @@ async function reviewNotice(next, notice, historicalRequested, date, batchId, fi
     Object.assign(judgment,{status:'hold',reason:'수집 공고의 맞춤 판단에는 Deep Agents 연결이 필요합니다.'});
     delete judgment.action;
   }
-  const key = JSON.stringify([notice, context.profile, historical, judgment.status, judgment.reason, notice.officialSource && officialPolicyVersion]);
+  const key = JSON.stringify([notice, context.profile, historical, judgment.status, judgment.reason, notice.officialSource && officialPolicyVersion, judgment.rushHours]);
   const previous = next.cards[notice.id];
   const duplicate = previous?.key === key && (!live || previous.delegation || (trigger === 'official' && judgment.status !== 'recommended'));
   let decision = duplicate ? {status:'silent', reason:'동일한 공고와 프로필로 이미 판단했습니다.'} : judgment;
@@ -136,8 +136,27 @@ async function reviewNotice(next, notice, historicalRequested, date, batchId, fi
     ? await runModel('review', notice, {...context, previous, decision})
     : {calls:duplicate || trigger === 'official' ? [] : ['read_notice','read_context']};
   if (result.recommend === false) decision = {status:'silent', reason:result.text};
+  if (result.reason && decision.status === 'recommended') decision.reason = result.reason;
   if (result.nextStep && decision.status === 'recommended') decision.action = result.nextStep;
-  const run = log(next, {kind:'review', batchId, ...(file && {trigger,file,sourcePage}), notice:notice.id, context, ...decision, source:notice.source, evidence:notice.evidence, ...(notice.officialSource && {registrationPeriod:{opens:notice.opens,closes:notice.closes,closesTime:notice.closesTime}, activitySchedule:notice.activitySchedule ?? null, evidenceQuote:result.evidenceQuote}), calls:result.calls, delegation:result.delegation, usage:result.usage, mode:duplicate ? 'duplicate-check' : useModel ? 'deepagents' : trigger === 'official' ? 'rule-check' : 'local', output:result.text, model:useModel ? (process.env.OPENAI_MODEL || 'gpt-4.1-mini') : undefined});
+  let usage = result.usage;
+  if (decision.rushHours && !duplicate && decision.status === 'recommended') {
+    if (live) {
+      const outcome = await runModel('rush',notice,{profile:context.profile,date,rushHours:decision.rushHours});
+      const {feasible,reason,...rush} = outcome.plan;
+      usage = Object.fromEntries(Object.entries(outcome.usage).map(([name,count]) => [name,count + (usage?.[name] || 0)]));
+      if (feasible) {
+        decision = {...decision,rush:{...rush,reason}};
+        if (rush.aiRule !== 'allowed') decision.confirm = [...(decision.confirm || []),'공고가 AI 사용을 제한하는지'];
+      } else {
+        decision = {status:'hold',reason,rushHours:decision.rushHours};
+        result.text = reason;
+      }
+    } else {
+      decision = {status:'hold',reason:'마감이 가까워 AI로 끝낼 수 있는지 확인해야 합니다. 이 판단에는 Deep Agents 연결이 필요합니다.',rushHours:decision.rushHours};
+      result.text = undefined;
+    }
+  }
+  const run = log(next, {kind:'review', batchId, ...(file && {trigger,file,sourcePage}), notice:notice.id, context, ...decision, source:notice.source, evidence:notice.evidence, ...(notice.officialSource && {registrationPeriod:{opens:notice.opens,closes:notice.closes,closesTime:notice.closesTime}, activitySchedule:notice.activitySchedule ?? null, evidenceQuote:result.evidenceQuote}), calls:result.calls, delegation:result.delegation, usage, mode:duplicate ? 'duplicate-check' : useModel ? 'deepagents' : trigger === 'official' ? 'rule-check' : 'local', output:result.text, model:useModel ? (process.env.OPENAI_MODEL || 'gpt-4.1-mini') : undefined});
   if (!duplicate) next.cards[notice.id] = {key,...decision, historical, goal:context.profile.goal, profile:context.profile, detail:result.text, runId:run.id, delegation:result.delegation, automatic:Boolean(file || notice.officialSource || previous?.automatic), officialPolicy:notice.officialSource ? officialPolicyVersion : undefined};
   return run;
 }
@@ -151,7 +170,7 @@ async function makeIdeas(next,notice,input) {
   }
   const checked = next.cards[notice.id];
   const previousRun = next.runs.find(run=>run.id === checked?.runId);
-  const context = {profile:next.profile,...orbitContext(next),brief:clean(input.brief,700),
+  const context = {profile:next.profile,...orbitContext(next),brief:clean(input.brief,700),plan:planFor(notice,next.profile,today()),
     opportunity:checked && {status:checked.status,reason:checked.reason,action:checked.action,evidence:previousRun?.evidenceQuote,runId:previousRun?.id}};
   const result = live ? await runModel('ideas',notice,context) : productionPreview('ideas',notice,context);
   const ideas = result.ideas.map(idea=>({id:randomUUID(),...idea}));
@@ -166,7 +185,7 @@ async function makeDraft(next,notice,input) {
   const past = orbitLog(next).find(item=>item.id === idea.experience?.id && item.kind === 'portfolio' && !item.demo);
   const request = clean(input.request,500);
   const current = request && saved.draft?.idea.id === idea.id ? saved.draft.text.replace(past ? experienceSection(past) : '','') : '';
-  const context = {profile:next.profile,idea,brief:saved.brief,ideaRunId:saved.ideaRunId,...(request && {request}),...(current && {currentDraft:current})};
+  const context = {profile:next.profile,plan:planFor(notice,next.profile,today()),idea,brief:saved.brief,ideaRunId:saved.ideaRunId,...(request && {request}),...(current && {currentDraft:current})};
   const result = live ? await runModel('production',notice,context) : productionPreview('production',notice,context);
   const text = clean((past ? experienceSection(past) : '') + result.text,12000);
   const handoff = log(next,{kind:'production',notice:notice.id,status:'created',source:notice.source,parentRunId:saved.ideaRunId,ideaId:idea.id,experienceId:past?.id,calls:result.calls,delegation:result.delegation,mode:live?'deepagents':'local',output:text,usage:result.usage});
@@ -252,7 +271,7 @@ function speakFirst(next,entry,parts) {
   next.conversations = {...next.conversations,[id]:[{id:randomUUID(),role:'orbit',at,title:(entry.kind === 'changed' ? '공고 변경 · ' : '먼저 준비한 초안 · ') + entry.title,parts:parts.map(part => ({id:randomUUID(),...part}))}]};
   next.ahead = [...(next.ahead || []),{id,at,status:'new',...entry}];
 }
-const noticeCard = (notice,{status,reason,action,confirm}) => ({type:'notices',items:[{id:notice.id,title:notice.title,organization:notice.organization,opens:notice.opens,closes:notice.closes,closesTime:notice.closesTime,source:notice.source,status:status === 'recommended' ? status : 'hold',reason,action,confirm}]});
+const noticeCard = (notice,{status,reason,action,confirm,rush}) => ({type:'notices',items:[{id:notice.id,title:notice.title,organization:notice.organization,opens:notice.opens,closes:notice.closes,closesTime:notice.closesTime,source:notice.source,time:notice.job ? undefined : timeLeft(notice,state.profile,today())?.text,status:status === 'recommended' ? status : 'hold',reason,action,confirm,rush}]});
 
 // Only a notice the user already has something to do with is worth interrupting for.
 function tellChange(next,notice,changes,wasRecommended) {
@@ -278,7 +297,7 @@ const wantsPreparing = (snapshot,notice) => {
   const card = snapshot.cards[notice.id];
   return !notice.job && card?.automatic && !card.historical && card.status === 'recommended' && sameProfile(card.profile,snapshot.profile) &&
     (!notice.officialSource || card.officialPolicy === officialPolicyVersion) && !snapshot.projects?.[notice.id] &&
-    !(snapshot.ahead || []).some(entry => entry.notice === notice.id) && evaluate(notice,snapshot.profile,today()).status === 'recommended';
+    !(snapshot.ahead || []).some(entry => entry.notice === notice.id) && currentCard(notice,card,snapshot.profile).status === 'recommended';
 };
 let preparing = false;
 async function prepareNext() {
@@ -360,9 +379,12 @@ let collecting = false;
 // A job posting rarely changes once it is up, so its page is read again only after six hours.
 const postingsRead = new Map();
 let syncRequested = false;
-async function reviewOfficialNotice(notice,page) {
+async function reviewOfficialNotice(received,page) {
+  const source = sourceKey(received.source);
+  const notice = keepFullText(Object.values(state.inboxNotices || {}).find(item => sourceKey(item.source) === source),received);
   const file = 'official-' + notice.officialSource + '-' + digest(sourceKey(notice.source)).slice(0,24);
-  const phase = evaluate(notice,state.profile,today()).status;
+  const {status,rushHours} = evaluate(notice,state.profile,today());
+  const phase = status + (rushHours || '');
   const key = notice.job ? revisionKey(notice) : digest(JSON.stringify([revisionKey(notice),state.profile,phase,officialPolicyVersion]));
   await reviewFile(file,key,() => notice,'official',page);
   if (notice.job) postingsRead.set(notice.source,Date.now());
@@ -419,6 +441,8 @@ async function syncOfficial() {
         console.error('Official source:',source.id,error.code || error.name);
       }
     }));
+    // Saved recommendations whose page did not come round: the rules or the time left may have changed since.
+    await reviewSavedCandidates(state.profile).catch(error => console.error('Saved candidate review:',error.code || error.name));
   } finally {
     collecting = false;
     if (syncRequested) {
@@ -523,6 +547,15 @@ const sameProfile = (a,b) => [...new Set([...Object.keys(a || {}),...Object.keys
 
 const jobFacts = ({type,region,education,duties}) => ({type,region:shortRegion(region),education:education.join(', '),duties:duties.join(', ')});
 
+// A saved recommendation gets old: the time left is worked out again whenever it is shown.
+function currentCard(item,card,profile = state.profile) {
+  if (!card || card.historical || item.job || card.status !== 'recommended') return card;
+  const rule = evaluate(item,profile,today());
+  const time = timeLeft(item,profile,today())?.text;
+  // Close to the deadline a recommendation stands only with a work plan made for the hours that are left.
+  const waiting = rule.rushHours && (!card.rush || card.rush.minutes > rule.rushHours * 60);
+  return waiting || rule.status === 'hold' ? {...card,status:'hold',reason:waiting ? '마감이 가까워져 남은 시간 안에 끝낼 수 있는지 다시 확인하고 있어요.' : rule.reason,action:undefined,confirm:undefined,detail:undefined,rush:undefined,time} : {...card,time};
+}
 function findOpportunities({goal,keyword,kind = 'activity',employment}) {
   const wanted = {...state.profile,...(goal && {goal})};
   const date = today();
@@ -537,14 +570,15 @@ function findOpportunities({goal,keyword,kind = 'activity',employment}) {
     if (word && ![item.title,item.organization,item.summary,item.field,item.job?.region].join(' ').toLowerCase().includes(word)) continue;
     const card = state.cards[item.id];
     const checked = card && !card.historical && sameProfile(card.profile,wanted) && (!item.officialSource || card.officialPolicy === officialPolicyVersion) ? card : undefined;
-    let {status,reason,action,confirm} = checked || rule;
+    let {status,reason,action,confirm,rush} = currentCard(item,checked,wanted) || rule;
+    if (status === 'recommended' && rule.rushHours && !checked) [status,reason,action] = ['candidate','마감이 가까워 AI로 끝낼 수 있는지 오포가 아직 확인하지 않았어요.'];
     if (status === 'silent') {
       for (const duty of item.job?.duties || []) others[duty] = (others[duty] || 0) + 1;
       if (!word) continue;
       status = 'hold';
     }
     if (status === 'recommended' && item.officialSource && !item.job && !checked) [status,reason,action] = ['candidate','기본 조건은 맞지만 오포가 원문을 아직 검토하지 않았어요.'];
-    found.push({id:item.id,title:item.title,organization:item.organization,opens:item.opens,closes:item.closes,closesTime:item.closesTime,source:item.source,status,reason,action,confirm,...(item.job && {job:jobFacts(item.job)})});
+    found.push({id:item.id,title:item.title,organization:item.organization,opens:item.opens,closes:item.closes,closesTime:item.closesTime,source:item.source,status,reason,action,confirm,rush,...(!item.job && {time:timeLeft(item,wanted,date)?.text}),...(item.job && {job:jobFacts(item.job)})});
   }
   // Among held postings, one the user can settle by adding a birth year comes first and a restricted one last.
   const order = {recommended:0,candidate:1,hold:2};
@@ -579,7 +613,8 @@ function chatTools(turn) {
       const result = findOpportunities(input);
       step('done',(job ? '채용 ' : '공고 ') + result.total + (job ? '건 확인 · 맞는 채용 ' : '건 확인 · 맞는 공고 ') + result.fitting + '건 · 보류 ' + result.held + '건 · 마감 ' + result.closed + '건');
       if (result.items.length) turn.card({type:'notices',items:result.items});
-      return result;
+      // The prompts are for the user to copy from the card, so the chat model gets only the outline.
+      return {...result,items:result.items.map(({rush,...item}) => ({...item,...(rush && {aiPlan:{minutes:rush.minutes,steps:rush.steps.map(step => step.title)}})}))};
     },
     async ideas({noticeId,brief}) {
       const notice = openNotice(noticeId);
@@ -753,7 +788,10 @@ async function decideCard({cardId,decision}) {
 const availableGoals = snapshot => [...new Set([...goals,...catalog(snapshot).flatMap(item=>item.skills)])];
 const postingCards = () => Object.fromEntries(catalog(state).filter(item => item.job).map(item =>
   [item.id,{...evaluate(item,state.profile,today()),goal:state.profile.goal,profile:state.profile,automatic:true}]));
-const view = () => ({prepareAhead:state.prepareAhead !== false,ahead:(state.ahead || []).filter(entry => entry.status === 'new'),profile:state.profile,profileReady:state.profileReady,cards:Object.fromEntries(Object.entries(state.cards).filter(([id,card]) => !state.inboxNotices?.[id]?.officialSource || card.officialPolicy === officialPolicyVersion).concat(Object.entries(postingCards()))),runs:state.runs,drafts:state.drafts,projects:state.projects || {},archive:orbitLog(state),activities:Object.values(state.activities || {}),notices:catalog(state),goals:availableGoals(state),inboxDirectory:password ? '' : inboxDirectory,officialEnabled,officialSources:Object.values(officialState),activeWork,chat:state.chat || [],conversations:conversations(state),answering,nextOfficialAt:state.profileReady ? nextOfficialAt : null,live,date:today()});
+const view = () => ({prepareAhead:state.prepareAhead !== false,ahead:(state.ahead || []).filter(entry => entry.status === 'new'),profile:state.profile,profileReady:state.profileReady,cards:Object.fromEntries(Object.entries(state.cards).filter(([id,card]) => !state.inboxNotices?.[id]?.officialSource || card.officialPolicy === officialPolicyVersion).map(([id,card]) => {
+  const item = catalog(state).find(notice => notice.id === id);
+  return [id,item ? currentCard(item,card) : card];
+}).concat(Object.entries(postingCards()))),runs:state.runs,drafts:state.drafts,projects:state.projects || {},archive:orbitLog(state),activities:Object.values(state.activities || {}),notices:catalog(state),goals:availableGoals(state),inboxDirectory:password ? '' : inboxDirectory,officialEnabled,officialSources:Object.values(officialState),activeWork,chat:state.chat || [],conversations:conversations(state),answering,nextOfficialAt:state.profileReady ? nextOfficialAt : null,live,date:today()});
 const json = (response,status,value) => {
   response.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
   response.end(JSON.stringify(value));

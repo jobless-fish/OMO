@@ -137,7 +137,7 @@ test('과거 공고, 중복, 목표 변경, 초안 거절과 승인, 재시작�
     const incoming = {
       title:'글쓰기 검증용 공고', organization:'테스트 기관', field:'문학',
       skills:['글쓰기'], source:'https://example.org/notice?id=1', evidence:'자유 수필 작성',
-      summary:'수필을 작성합니다.', action:'초안 쓰기', opens:today(), closes:today(),
+      summary:'수필을 작성합니다.', action:'초안 쓰기', opens:today(), closes:'2099-12-31',
     };
     const writeInbox = (file, value) => writeFile(join(directory,'inbox',file), JSON.stringify(value));
     const waitForFile = async (file, status) => {
@@ -284,4 +284,43 @@ test('Deep Agents가 지정한 서브에이전트에 위임하고 도구 결과�
     }
     await new Promise(resolve => model.close(resolve));
   }
+});
+
+import {timeLeft,planFor,readRushPlan,usableReason} from './agent.mjs';
+test('마감까지 쓸 수 있는 시간을 따지고, 촉박하면 AI 작업 순서가 있어야 추천한다', () => {
+  const profile = {goal:'글쓰기',role:'기타',hours:6};
+  const notice = {title:'수필 공모',field:'문학',skills:['글쓰기'],summary:'수필을 씁니다.',evidence:'생성형 AI 사용을 금지합니다.',source:'https://example.org/1',action:'쓰기',opens:'2026-12-01',closes:'2026-12-22'};
+  assert.equal(timeLeft(notice,profile,'2026-12-01').text,'마감까지 21일 · 주 6시간이면 약 18시간');
+  assert.equal(timeLeft(notice,profile,'2026-12-21').rush,6);
+  assert.equal(timeLeft(notice,{...profile,hours:40},'2026-12-21').rush,8);
+  assert.equal(evaluate(notice,profile,'2026-12-10').rushHours,undefined);
+  assert.equal(evaluate(notice,profile,'2026-12-21').rushHours,6);
+  assert.equal(evaluate({...notice,title:'봉사자 모집',field:'교육'},profile,'2026-12-21').rushHours,undefined);
+  assert.deepEqual([planFor(notice,profile,'2026-12-10').heading,planFor(notice,profile,'2026-12-21').heading],['첫 주에 할 일','마감 전까지 할 일']);
+  assert.equal(plannedHours('## 마감 전까지 할 일\n- 쓰기 2시간\n## 확인할 사항'),2);
+
+  assert.equal(plannedHours('## 첫 주에 할 일\n- 1시간: 조사 [6시간 중 1시간]\n- 2시간: 설계 [총 3시간]'),3);
+
+  const step = {title:'초안 쓰기',minutes:60,request:'주제에 맞는 수필 초안을 1,500자로 써 줘. '.repeat(3),format:'본문 1,500자',check:'사실과 분량을 확인합니다.'};
+  const answer = {needs:[],feasible:true,reason:'수필 한 편이라 초안과 퇴고를 남은 시간에 마칠 수 있습니다.',aiRule:'unstated',aiRuleQuote:'',steps:[step,step]};
+  const plan = readRushPlan(answer,notice,profile,6);
+  assert.deepEqual([plan.minutes,plan.steps.length],[170,4]);
+  assert.ok(plan.steps.every(item => item.prompt.includes(notice.source) && item.prompt.includes('[확인 필요]')));
+  // A plan that is too long is cut down to the hours that are left.
+  assert.equal(readRushPlan(answer,notice,profile,2).minutes,120);
+  assert.equal(readRushPlan({...answer,aiRule:'banned',aiRuleQuote:'생성형 AI 사용을 금지합니다.'},notice,profile,6).feasible,false);
+  assert.match(readRushPlan({...answer,needs:[{work:'현장 조사나 촬영',quote:'직접 촬영한 사진'}]},{...notice,officialTask:'직접 촬영한 사진과 수필을 냅니다.'},profile,6).reason,/현장 조사/);
+  assert.match(readRushPlan({...answer,needs:[{work:'모델 학습',quote:'모델을 학습합니다.'}]},notice,profile,6),/원문에 없습니다/);
+  // '학습' here means studying, not training a model.
+  assert.equal(readRushPlan({...answer,needs:[{work:'모델 학습',quote:'업무·학습·생활'}]},{...notice,officialTask:'업무·학습·생활을 돕습니다.'},profile,6).feasible,true);
+  assert.match(readRushPlan({...answer,feasible:false,needs:[{work:'여러 사람의 참여',quote:'수필을 씁니다.'}]},notice,profile,6),/근거가 없습니다/);
+  // A rule the notice does not contain is not reported as one.
+  assert.equal(readRushPlan({...answer,aiRule:'allowed',aiRuleQuote:'AI 도구를 써도 됩니다.'},notice,profile,6).aiRule,'unstated');
+  assert.equal(readRushPlan({...answer,feasible:false,steps:[]},notice,profile,6).feasible,false);
+});
+
+test('추천 이유는 목표를 담고 확인하지 않은 조건을 말하지 않는다', () => {
+  assert.ok(usableReason('반도체 분과 문제를 푸는 모델을 만들며 개발 역량을 연습할 수 있습니다.','개발'));
+  assert.ok(!usableReason('반도체 분과 문제를 푸는 모델을 만드는 대회입니다.','개발'));
+  assert.ok(!usableReason('개발 역량이 있으면 수상에 유리한 대회입니다.','개발'));
 });
