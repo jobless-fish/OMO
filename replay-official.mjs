@@ -48,7 +48,7 @@ const onCase = run => run.source === source && run.trigger === 'official' && run
 try {
   await Promise.race([once(server.stdout,'data'),exited.then(([code]) => {throw new Error('서버 시작 실패 ' + code);})]);
   const startedAt = new Date().toISOString();
-  await send('profile',{goal:'개발',role:'기타',hours:4});
+  await send('profile',{goal:'개발',role:'기타',hours:4,prepareAhead:false});
   const first = await until('첫 수집',state => state.officialSources.every(item => ['ok','partial','error'].includes(item.status)));
   console.log('수집 완료');
   const held = first.state.runs.find(onCase);

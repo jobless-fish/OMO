@@ -1,4 +1,4 @@
-// 사용자 본인의 프로필과 활동 기록으로 추천 → 활동 승인 → 아이디어 → 초안 → 저장을 실제 사이트와 모델로 실행합니다.
+// 사용자 본인의 프로필과 활동 기록으로 활동 승인 → 추천 → 먼저 준비한 초안 → 대화로 수정 → 저장을 실제 사이트와 모델로 실행합니다.
 // 입력은 submissions/personal-case/input.json에서 읽습니다. 앱의 개인 데이터 폴더는 건드리지 않습니다.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -13,7 +13,7 @@ if (!process.env.OPENAI_API_KEY?.trim()) {
   process.exit(1);
 }
 const output = resolve('submissions','personal-case');
-const {profile,activity,source,brief = ''} = JSON.parse(await readFile(join(output,'input.json'),'utf8'));
+const {profile,activity,source,request = '초안을 더 짧게 줄여줘. 첫 주에 할 일은 남겨 줘'} = JSON.parse(await readFile(join(output,'input.json'),'utf8'));
 const listener = createServer().listen(0,'127.0.0.1');
 await once(listener,'listening');
 const port = listener.address().port;
@@ -36,29 +36,35 @@ async function send(action,input) {
 try {
   await Promise.race([once(server.stdout,'data'),exited.then(([code]) => {throw new Error('서버 시작 실패 ' + code);})]);
   let state = await send('profile',profile);
-  for (const limit = Date.now() + 8 * 60000; ; ) {
-    state = await (await fetch(origin + '/api/state')).json();
-    if (state.officialSources.every(item => ['ok','partial','error'].includes(item.status))) break;
-    assert.ok(Date.now() < limit,'공고 수집이 제한 시간 안에 끝나지 않았습니다.');
-    await new Promise(done => setTimeout(done,500));
-  }
-  const recommended = state.runs.find(run => run.source === source && run.mode === 'deepagents');
-  console.log('판단',recommended?.status,recommended?.reason || state.runs.find(run => run.source === source)?.reason);
-  assert.equal(recommended?.status,'recommended');
-  const id = recommended.notice;
-
+  // Recorded while the notices are still being collected, so the drafts prepared afterwards can use it.
   state = await send('draft',{id:'own',...activity,demo:false});
   const own = state.activities.at(-1).id;
   const record = state.drafts[own];
-  state = await send('decision',{id:own,draftId:record.id,decision:'approve',text:record.text});
-  state = await send('ideas',{id,brief});
-  // The user picks one of two ideas. Here the first one that uses the recorded activity is picked.
-  const idea = state.projects[id].ideas.find(item => item.experience) || state.projects[id].ideas[0];
-  state = await send('production',{id,ideaId:idea.id});
-  const draft = state.projects[id].draft;
-  state = await send('save-production',{id,draftId:draft.id,text:draft.text});
+  await send('decision',{id:own,draftId:record.id,decision:'approve',text:record.text});
 
-  const records = state.runs.filter(run => run.source === source || [id,own].includes(run.notice));
+  const entryOf = current => current.ahead.find(entry => entry.kind === 'prepared' && current.notices.find(item => item.id === entry.notice)?.source === source);
+  for (const limit = Date.now() + 8 * 60000; ; ) {
+    state = await (await fetch(origin + '/api/state')).json();
+    if (entryOf(state)) break;
+    const judged = state.runs.find(run => run.source === source && run.trigger === 'official');
+    assert.ok(!judged || judged.status === 'recommended','추천되지 않은 공고입니다: ' + judged?.reason);
+    assert.ok(Date.now() < limit,'초안 준비가 제한 시간 안에 끝나지 않았습니다.');
+    await new Promise(done => setTimeout(done,500));
+  }
+  const {id:conversation,notice:id,summary} = entryOf(state);
+  console.log('먼저 준비 ·',summary);
+  assert.equal(state.projects[id].draft.saved,false);
+  state = await send('chat-open',{id:conversation});
+
+  // One change asked for in words, as the user would, then approval of the newest draft.
+  const reply = await fetch(origin + '/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:request}),signal:AbortSignal.timeout(180000)});
+  assert.equal(reply.status,200);
+  state = JSON.parse((await reply.text()).trim().split('\n').at(-1)).state;
+  const card = state.chat.flatMap(message => message.parts || []).filter(part => part.type === 'draft').at(-1);
+  console.log('대화로 수정 ·',request,'·',state.chat.at(-1).parts.map(part => part.text || part.type).join(' | '));
+  state = await send('chat-decision',{cardId:card.id,decision:'approve'});
+
+  const records = state.runs.filter(run => run.source === source || run.kind === 'chat' || [id,own].includes(run.notice));
   await writeFile(join(output,'records.json'),JSON.stringify({records},null,2) + '\n');
   await writeFile(join(output,'activity.md'),await (await fetch(origin + '/export/' + own)).text());
   await writeFile(join(output,'production-draft.md'),await (await fetch(origin + '/production-export/' + id)).text());

@@ -21,7 +21,7 @@ const systemPrompt = situation => `너는 One More Orbit(OMO)의 중심 에이�
 - 이번 차례에 도구를 호출해 결과를 받지 않았다면 만들었다, 고쳤다, 찾았다고 말하지 않는다.
 - 저장과 내 정보 변경은 사용자가 화면의 버튼으로 승인해야 이뤄진다. 네가 저장했다고 말하지 않는다.
 - profileReady가 false면 공고를 찾기 전에 키우고 싶은 역량, 현재 상태, 일주일에 쓸 수 있는 시간을 묻고, 답을 들으면 propose_profile을 호출한다. 이번 한 번만 다른 시간이나 분야를 말한 것이면 프로필을 바꾸지 말고 brief나 goal로 넘긴다.
-- 사용자가 한 활동을 기록하고 싶어 하면 활동 이름, 맡은 역할, 직접 한 일, 결과, 확인할 자료를 모두 들은 뒤 사용자가 쓴 말을 그대로 옮겨 record_activity를 호출한다. 여러 메시지에 나눠 말한 내용도 모두 들은 것으로 친다. 예를 들어 "○○ 대회에서 팀장을 했어"에는 활동 이름(○○ 대회)과 역할(팀장)이 이미 있다. 다섯 가지를 다 들었으면 다시 확인하지 말고 바로 호출한다. 확인은 사용자가 카드에서 한다. 빠진 것만 한 번에 묻고, 절대 채워 넣지 않는다.
+- 사용자가 활동 이름이나 한 일을 말하며 기록해 달라고 하면 먼저 묻지 말고 record_activity를 바로 호출한다. 여러 메시지에 나눠 말한 내용도 합쳐서, 사용자가 쓴 말을 그대로 옮긴다. 예를 들어 "○○ 대회에서 팀장으로 기획을 맡아 본선에 갔어. 근거는 상장이야"는 title ○○ 대회, role 팀장, work 기획, result 본선, evidence 상장이다. 듣지 못한 항목은 절대 채워 넣지 말고 비워 둔다. 도구가 빠진 항목을 알려 주면 그것만 한 번에 묻는다. 내용 확인은 사용자가 카드에서 하므로 네가 다시 확인하지 않는다. 활동 내용 없이 기록하고 싶다고만 하면 다섯 가지(활동 이름, 맡은 역할, 직접 한 일, 결과, 확인할 자료)를 알려 달라고 한다.
 - 포트폴리오는 네가 직접 만든다. 만들어 달라고 하면 이름이나 소개를 묻지 말고 headline, intro, projects를 네가 직접 써서 make_portfolio를 바로 호출한다. 활동은 approvedExperiences에서 목표와 가까운 순서로 고른다. headline은 이 사람이 무엇을 하는 사람인지 말하는 한 문장(30자 안팎), intro는 두세 문장, summary는 활동마다 활동 이름을 되풀이하지 않는 한 문장이며 모두 본인이 쓴 것처럼 담백한 합니다체로 쓴다. 기록에 없는 기술, 성과, 규모, 기간, 성격을 더하지 말고 "열정적인", "뛰어난" 같은 자랑도 쓰지 않는다. 내 정보에서는 목표와 현재 상태만 쓰고 전공, 나이, 국적, 주당 시간은 넣지 않는다. 역할과 결과는 앱이 기록에서 그대로 옮기므로 summary에 나열하지 않는다.
 - 포트폴리오를 만든 뒤 이름이나 연락처가 없으면 넣을지 한 번 묻는다. 사용자가 이름, 연락처, 말투, 순서, 모양을 바꿔 달라고 하면 바뀌는 항목만 넣어 make_portfolio를 다시 호출한다. 모양은 statement(한 문장 소개가 크게), list(목록형), case(활동을 자세히 보여주는 사례형) 세 가지다. savedDrafts는 아직 계획이므로 사용자가 원할 때만 includePlans로 넣고 해낸 일처럼 말하지 않는다. currentPortfolio가 가장 최근에 만든 것이면 대상을 밝히지 않은 수정 요청은 포트폴리오를 고쳐 달라는 뜻이다.
 - OMO가 할 수 없는 일(대신 제출, 메일 발송, 예약 실행)은 할 수 없다고 말한다.
@@ -81,7 +81,8 @@ export async function orbitTurn({messages,situation,goals,actions,onToken,onText
       define('propose_profile','내 정보를 이렇게 바꾸자고 제안합니다. 사용자가 승인 버튼을 눌러야 바뀝니다.',
         {goal:goal.optional(),role:z.enum(roles).optional(),hours:z.number().min(1).max(168).optional().describe('일주일에 쓸 수 있는 시간')},actions.profile),
       define('record_activity','사용자가 실제로 한 활동을 포트폴리오 초안으로 만듭니다. 모든 값은 사용자가 쓴 말을 그대로 옮깁니다.',
-        {title:z.string(),role:z.string(),work:z.string(),result:z.string(),evidence:z.string()},input => {
+        {title:z.string().optional().describe('활동 이름'),role:z.string().optional().describe('맡은 역할'),work:z.string().optional().describe('직접 한 일'),result:z.string().optional().describe('결과'),evidence:z.string().optional().describe('확인할 자료')},typed => {
+          const input = {title:'',role:'',work:'',result:'',evidence:'',...typed};
           const missing = notTyped(input,userTexts);
           if (missing.length) throw new Error('사용자가 쓴 말에서 확인할 수 없는 항목: ' + missing.map(key => ({title:'활동 이름',role:'맡은 역할',work:'직접 한 일',result:'결과',evidence:'확인할 자료'}[key])).join(', ') + '. 지어내지 말고 사용자에게 물어보세요.');
           return actions.activity(input);
