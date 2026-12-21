@@ -1,7 +1,7 @@
 import {createServer} from 'node:http';
 import {mkdir, readFile, writeFile, rename} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID, timingSafeEqual} from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {notices, goals, today, evaluate, portfolio, productionPreview, useDeepAgent, officialPolicyVersion, experienceSection} from './agent.mjs';
 import {notTyped, orbitTurn} from './chat.mjs';
@@ -29,6 +29,22 @@ const catalog = snapshot => [...new Map([...notices,...Object.values(snapshot.in
 // Activities the user typed in themselves have no public notice. They can be recorded but never recommended.
 const activities = snapshot => [...catalog(snapshot),...Object.values(snapshot.activities || {})];
 const origin = 'http://127.0.0.1:' + (process.env.PORT || 8808);
+// Set when the app is opened to other people. The user name can be anything; only the password is checked.
+const password = process.env.EXPERIENCE_PASSWORD || '';
+const hashed = value => createHash('sha256').update(value).digest();
+function allowed(request) {
+  const [scheme,value] = (request.headers.authorization || '').split(' ');
+  if (scheme?.toLowerCase() !== 'basic' || !value) return false;
+  const given = Buffer.from(value,'base64').toString('utf8');
+  return timingSafeEqual(hashed(given.slice(given.indexOf(':') + 1)),hashed(password));
+}
+// Every request that changes something may call the model, so a shared app can cap them per day.
+const dailyLimit = Number(process.env.EXPERIENCE_DAILY_LIMIT) || Infinity;
+const spent = {day:'',count:0};
+function overLimit() {
+  if (spent.day !== today()) Object.assign(spent,{day:today(),count:0});
+  return ++spent.count > dailyLimit;
+}
 const javascript = 'text/javascript';
 const assets = {
   '/':['index.html','text/html'],
@@ -737,13 +753,17 @@ async function decideCard({cardId,decision}) {
 const availableGoals = snapshot => [...new Set([...goals,...catalog(snapshot).flatMap(item=>item.skills)])];
 const postingCards = () => Object.fromEntries(catalog(state).filter(item => item.job).map(item =>
   [item.id,{...evaluate(item,state.profile,today()),goal:state.profile.goal,profile:state.profile,automatic:true}]));
-const view = () => ({prepareAhead:state.prepareAhead !== false,ahead:(state.ahead || []).filter(entry => entry.status === 'new'),profile:state.profile,profileReady:state.profileReady,cards:Object.fromEntries(Object.entries(state.cards).filter(([id,card]) => !state.inboxNotices?.[id]?.officialSource || card.officialPolicy === officialPolicyVersion).concat(Object.entries(postingCards()))),runs:state.runs,drafts:state.drafts,projects:state.projects || {},archive:orbitLog(state),activities:Object.values(state.activities || {}),notices:catalog(state),goals:availableGoals(state),inboxDirectory,officialEnabled,officialSources:Object.values(officialState),activeWork,chat:state.chat || [],conversations:conversations(state),answering,nextOfficialAt:state.profileReady ? nextOfficialAt : null,live,date:today()});
+const view = () => ({prepareAhead:state.prepareAhead !== false,ahead:(state.ahead || []).filter(entry => entry.status === 'new'),profile:state.profile,profileReady:state.profileReady,cards:Object.fromEntries(Object.entries(state.cards).filter(([id,card]) => !state.inboxNotices?.[id]?.officialSource || card.officialPolicy === officialPolicyVersion).concat(Object.entries(postingCards()))),runs:state.runs,drafts:state.drafts,projects:state.projects || {},archive:orbitLog(state),activities:Object.values(state.activities || {}),notices:catalog(state),goals:availableGoals(state),inboxDirectory:password ? '' : inboxDirectory,officialEnabled,officialSources:Object.values(officialState),activeWork,chat:state.chat || [],conversations:conversations(state),answering,nextOfficialAt:state.profileReady ? nextOfficialAt : null,live,date:today()});
 const json = (response,status,value) => {
   response.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
   response.end(JSON.stringify(value));
 };
 createServer(async (request,response) => {
   try {
+    if (password && !allowed(request)) {
+      response.writeHead(401,{'WWW-Authenticate':'Basic realm="One More Orbit", charset="UTF-8"','Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});
+      return response.end('비밀번호가 필요합니다.');
+    }
     const path = new URL(request.url,origin).pathname;
     if (request.method === 'GET' && assets[path]) {
       const [name,type] = assets[path];
@@ -784,6 +804,7 @@ createServer(async (request,response) => {
     }
     if (request.method === 'POST' && path.startsWith('/api/')) {
       if (request.headers.origin && new URL(request.headers.origin).host !== request.headers.host) return json(response,403,{error:'요청 출처를 확인해 주세요.'});
+      if (overLimit()) return json(response,429,{error:'오늘 체험할 수 있는 횟수를 다 썼어요. 내일 다시 이용해 주세요.'});
       const input = await body(request);
       if (path === '/api/chat') {
         const text = clean(input.text,2000);

@@ -241,3 +241,14 @@ test('먼저 준비한 초안은 하루 두 건까지이고 끄면 준비하지 
   const off = await (await post('profile',{goal:'글쓰기',role:'기타',hours:5,prepareAhead:false})).json();
   assert.equal(off.prepareAhead,false);
 }));
+
+test('비밀번호를 정하면 모든 주소를 막고, 하루 한도를 넘은 요청은 거절한다',() => withServer({saved:ready,env:{EXPERIENCE_PASSWORD:'열려라 참깨',EXPERIENCE_DAILY_LIMIT:'2'}},async ({post,page}) => {
+  for (const path of ['/','/app.js','/api/state','/api/records']) assert.equal((await page(path)).status,401);
+  assert.equal((await post('chat-reset',{})).status,401);
+  const login = value => ({headers:{Authorization:'Basic ' + Buffer.from('omo:' + value).toString('base64')}});
+  assert.equal((await post('chat-reset',{},login('틀린 값'))).status,401);
+  assert.equal((await post('chat-reset',{},login('열려라 참깨'))).status,200);
+  const state = await (await post('chat-reset',{},login('열려라 참깨'))).json();
+  assert.equal(state.inboxDirectory,'');
+  assert.equal((await post('chat-reset',{},login('열려라 참깨'))).status,429);
+}));
