@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {applicationProblem, applicationText, evaluate, experienceSection, generalPublic, planFor, plainApplication, salvagedApplication, withoutPastSentences} from './agent.mjs';
+import {applicationProblem, applicationText, evaluate, experienceSection, generalPublic, planFor, plainApplication, salvagedApplication, withinSteps, withoutPastSentences} from './agent.mjs';
 import {agreeOn, filesKey, sameText, withReading} from './attachments.mjs';
 import {officialSources, readOfficial} from './official.mjs';
 import {pacedHours, paceOf, recommendationStats, traceExperience} from './trace.mjs';
@@ -97,6 +97,13 @@ test('실제로 걸린 시간이 계획보다 길면 다음 계획의 시간을 
 test('지원서에서 과거를 주장하는 부분만 빼고 희망은 남긴다', () => {
   const plain = plainApplication({motive:'사업관리 직무가 사용자의 목표와 맞습니다. 지원자는 실무 경험을 쌓고 싶어 지원했습니다. 저는 이전에 매출을 두 배로 올렸습니다.',plan:'기획 업무를 경험하며 배우겠습니다. 다양한 프로젝트 경험을 살려 이끌겠습니다.',uses:[{experienceId:'r1',use:'해커톤에서 팀장으로 PM을 수행한 경험을 사업관리의 일정 조율에 적용하고자 합니다.'}]});
   assert.deepEqual(plain,{motive:'사업관리 직무가 저의 목표와 맞습니다. 저는 실무 경험을 쌓고 싶어 지원했습니다.',plan:'기획 업무를 경험하며 배우겠습니다.',uses:[{experienceId:'r1',use:'사업관리의 일정 조율에 적용하고자 합니다.'}]});
+});
+
+test('도구를 되풀이해 한도를 넘긴 시도만 실패한 시도로 넘긴다', async () => {
+  const {GraphRecursionError} = await import('@langchain/langgraph').catch(() => ({GraphRecursionError:class extends Error { name = 'GraphRecursionError'; }}));
+  assert.equal(await withinSteps(async () => { throw new GraphRecursionError('Recursion limit of 24 reached'); }),undefined);
+  assert.equal(await withinSteps(async () => '결과'),'결과');
+  await assert.rejects(withinSteps(async () => { throw new Error('연결 실패'); }),/연결 실패/);
 });
 
 test('지어낸 과거 문장만 지우고 나머지 초안은 남긴다', () => {

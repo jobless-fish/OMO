@@ -225,6 +225,9 @@ export function salvagedApplication(tries,notice,context) {
     uses:uses || [{experienceId:context.experiences[0].id,use:blank + '이 활동의 역할을 직무의 어떤 일에 쓸지'}]};
 }
 
+// A model that keeps calling tools runs into the step limit. That is one failed try, not the end of the work.
+export const withinSteps = run => run().catch(error => { if (error?.lc_error_code !== 'GRAPH_RECURSION_LIMIT' && error?.name !== 'GraphRecursionError') throw error; });
+
 // Adds up the hours in the draft's plan so it can be checked against the time the user has.
 export const plannedHours = text => {
   const plan = text.split(/^#+\s*(?:첫 주에|마감 전까지) 할 일.*$/m)[1]?.split(/^#+\s/m)[0] || '';
@@ -379,8 +382,12 @@ export async function useDeepAgent(kind, notice, context) {
   for (let attempt = 0; attempt < 3; attempt++) {
     calls.length = 0;
     const instruction = 'task를 subagent_type=' + role + '로 호출하고 아래 작업을 description에 그대로 전달하세요.\n\n';
-    const result = await agent.invoke({messages:[{role:'user', content:instruction + '먼저 read_notice와 read_context를 각각 호출해 원문과 맥락을 모두 읽으세요. ' + task + correction}]},
-      {recursionLimit:24});
+    const result = await withinSteps(() => agent.invoke({messages:[{role:'user', content:instruction + '먼저 read_notice와 read_context를 각각 호출해 원문과 맥락을 모두 읽으세요. ' + task + correction}]},
+      {recursionLimit:24}));
+    if (!result) {
+      correction = '\n\n이전 시도는 도구를 되풀이해 부르다가 끝났습니다. read_notice와 read_context를 한 번씩만 호출하고 바로 결과를 제출하세요.';
+      continue;
+    }
     const delegated = result.messages.flatMap(message=>message.tool_calls || [])
       .find(call=>call.name === 'task' && call.args?.subagent_type === role);
     const returned = delegated && result.messages.find(message=>message.name === 'task' && message.tool_call_id === delegated.id);
