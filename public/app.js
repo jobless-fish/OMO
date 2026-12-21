@@ -105,7 +105,7 @@ function redraw(list,markup) {
   for (const item of list.querySelectorAll('[data-fold]')) item.open = open.has(item.dataset.fold);
 }
 const rushMarkup = (decision,id) => !decision?.rush ? '' : '<details class="rush" data-fold="rush-' + escape(id) + '"><summary><strong>AI로 하면 가능</strong> · ' + decision.rush.steps.length + '단계 · 약 ' + escape(spent(decision.rush.minutes)) + '</summary><p>' + escape(decision.rush.reason) + '</p>' +
-  '<p class="secondary">' + escape(decision.rush.aiRule === 'allowed' ? '공고에서 확인한 AI 규정 · “' + decision.rush.aiRuleQuote + '”' : '수집한 공고 글에서는 AI 사용 규정을 찾지 못했어요. 제출 전에 원문을 확인해 주세요.') + '</p><ol>' +
+  '<p class="secondary">' + escape(decision.rush.aiRule === 'allowed' ? '공고에서 확인한 AI 규정 · “' + decision.rush.aiRuleQuote + '”' : '수집한 공고 글에서는 AI 사용 규정을 찾지 못했어요. 제출 전에 원문을 확인해 주세요.') + '</p>' + (decision.rush.mine ? '<p class="secondary">프롬프트에 내 ' + escape(decision.rush.mine) + '이 들어 있어요. 다른 AI에 붙여 넣기 전에 확인해 주세요.</p>' : '') + '<ol>' +
   decision.rush.steps.map(step => '<li><strong>' + escape(step.title) + '</strong> <span class="secondary">' + escape(spent(step.minutes)) + '</span><pre>' + escape(step.prompt) + '</pre><button type="button" data-copy-prompt>프롬프트 복사</button><p class="secondary">확인할 점 · ' + escape(step.check) + '</p></li>').join('') + '</ol></details>';
 const confirmMarkup = decision => decision.confirm?.length ? '<p class="secondary">지원 전 직접 확인 · ' + escape(decision.confirm.join(', ')) + '</p>' : '';
 function scheduleMarkup(item) {

@@ -6,7 +6,10 @@ export const goals = [...new Set(notices.flatMap(item => item.skills))];
 export const today = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Seoul'}).format(new Date());
 
 const skillTerms = {기획:/기획|설계|프로그램\s*구성/,글쓰기:/글쓰기|수필|기사|취재|대본|원고|작문/,영상:/영상|숏폼|촬영|편집/,협업:/협업|공동\s*(기획|제작|운영)|역할\s*분담/,교육:/교육|지도|멘토링/,소통:/소통|상담|진행|안내/,토론:/토론|토의|변론/,편집:/편집|교정|교열/,개발:/개발|구현|프로그래밍/};
-export const officialPolicyVersion = 8;
+export const officialPolicyVersion = 9;
+
+// Rooms to rent, loans and calls for businesses share the culture list with activities, but no person can join them.
+const notAnActivity = /대관(?!령)|입주\s*기업|공유오피스|가맹점|입점|제휴처|협찬|융자|대출|보증지원|인센티브|참가\s*기업|참여\s*업체|사업체|신문사|수요처|장비\s*대여/;
 
 // How much time the user really has before a notice closes, at the weekly hours in the profile.
 export function timeLeft(notice, profile, date) {
@@ -49,6 +52,14 @@ function officialEligibility(notice, profile, date) {
       ].filter(Boolean)};
     }
   }
+  const volunteer = condition.match(/봉사자\s*요건\s*[:：]\s*성인\s*(?:\((\d{2})\s*[~～–-]\s*(\d{2})세\))?/);
+  if (volunteer) {
+    if (!profile.birthYear) return hold('나이 조건(성인)이 있어요. 내 정보에 출생 연도를 넣으면 확인할 수 있어요.');
+    const years = Number(date.slice(0,4)) - profile.birthYear;
+    if (years - 1 >= +(volunteer[1] || 19) && years <= +(volunteer[2] || 200)) return;
+    return hold('공고의 나이 조건을 확인할 수 없습니다.');
+  }
+  if (/대학생\s*(?:자원)?봉사(?:생|자)\s*모집/.test(condition)) return profile.role === '대학생' ? undefined : hold('대학생을 모집하는 공고입니다.');
   const firstLine = sourceClaim.replace(/\s*※\s*팀 참여 시 인원 제한 없이 구성 가능\s*\(대표자 명의로 접수\)\s*$/,'').replace(/\s*\((?:개인\s*또는\s*팀\s*참가\s*가능|\d+명)\)\s*$/,'').trim();
   if (/^(?:국내외\s*)?누구나[.。]?$/.test(firstLine)) return;
   // "○○에 관심 있는 누구나" names a topic, not a restriction, unless the topic names a group of people.
@@ -74,14 +85,18 @@ export function evaluate(notice, profile, date, historical = false) {
   if (notice.job) return notice.eligibilityCheck || !notice.closes ? {status:'hold',reason:notice.eligibilityCheck || '접수 기간을 원문에서 확인해야 합니다.'} : evaluateJob(notice,profile,date);
   if (!match) return {status:'silent', reason:'현재 목표와 연결되는 역할이 없습니다.'};
   if (notice.requires && !notice.requires.includes(profile.role)) return {status:'hold', reason:notice.requires.join(' 또는 ') + ' 조건을 프로필에서 확인할 수 없습니다.'};
+  // Whether the notice has anything to do with the goal comes first: one that does not is not worth holding.
+  if (notice.officialSource) {
+    if (notAnActivity.test(notice.title)) return {status:'silent',reason:'대관이나 업체 지원처럼 개인이 참여하는 활동이 아닌 공고입니다.'};
+    const task = [notice.title,notice.officialTask].filter(Boolean).join(' ');
+    const direct = task.includes(profile.goal) || skillTerms[profile.goal]?.test(task);
+    if (!direct && notice.officialTask) return {status:'silent',reason:'공식 활동 내용에서 현재 목표와 직접 연결되는 역할을 확인하지 못했습니다.'};
+  }
   if (notice.eligibilityCheck) return {status:'hold', reason:notice.eligibilityCheck};
   if (notice.scheduleConflict) return {status:'hold', reason:'공고의 두 마감 표기가 달라 확인이 필요합니다.'};
   if ((!notice.opens || !notice.closes) && !historical) return {status:'hold', reason:'모집 기간을 공식 원문에서 확인해야 합니다.'};
   let confirm;
   if (notice.officialSource) {
-    const task = [notice.title, notice.officialTask].filter(Boolean).join(' ');
-    const direct = task.includes(profile.goal) || skillTerms[profile.goal]?.test(task);
-    if (!direct) return {status:'silent',reason:'공식 활동 내용에서 현재 목표와 직접 연결되는 역할을 확인하지 못했습니다.'};
     const eligibility = officialEligibility(notice,profile,date);
     if (eligibility?.status) return eligibility;
     if (eligibility?.confirm.length) confirm = eligibility.confirm;
@@ -138,46 +153,62 @@ export const ignoresRequest = (text,{currentDraft,request}) => text.trim() === c
 // The model's one-line reason is used only when it stays with the goal and the activity.
 export const usableReason = (why,goal) => why.length >= 10 && why.length <= 110 && !why.includes('\n') && why.includes(goal) && !inventsPast(why) &&
   !/20\d{2}|\d{1,2}\s*월|마감|자격|대상자|수상|상금|합격|유리|보장|가산/.test(why);
+// What the draft wants to make, without its old schedule: a rushed plan built on that schedule would only prepare.
+export const draftCore = text => text.split(/^(?=#{1,6}\s)/m).filter(part => !/^#+\s*(?:첫 주에 할 일|마감 전까지 할 일|확인할 사항)/.test(part)).join('').trim();
 const plain = text => (text || '').replace(/\s+/g,' ').trim();
 const noticeText = notice => plain([notice.title,notice.summary,notice.officialTask,notice.eligibility,notice.evidence].filter(Boolean).join(' '));
 // Work a chat AI cannot do for the user in the hours left.
 const beyondChat = {'실험이나 데이터 분석':/실험|측정|데이터.{0,8}(?:분석|수집|전처리)/,'모델 학습':/모델.{0,8}학습|학습\s*데이터|예측|정확도|리더보드/,'현장 조사나 촬영':/현장|촬영|영상|사진|인터뷰/,'여러 사람의 참여':/팀.{0,12}(?:필수|만\s|이상)|\d+\s*[인명]\s*이상/};
 const splitMinutes = hours => hours <= 2 ? [10,10] : [20,30];
 export const middleMinutes = hours => hours * 60 - splitMinutes(hours)[0] - splitMinutes(hours)[1];
+// Asking an AI to write up tests or surveys nobody ran makes it invent the results.
+const asksForResults = /(?:테스트|시험|검증|설문|인터뷰|조사)[^.\n]{0,24}(?:결과|효과\s*분석)|피드백[^.\n]{0,6}반영/;
 // Checks the model's AI work plan and turns it into what the user sees. A string says what has to be fixed.
-export function readRushPlan(result, notice, profile, hours) {
+export function readRushPlan(result, notice, profile, hours, draft = '', strict = true) {
   const quote = plain(result.aiRuleQuote);
   const aiRule = quote.length >= 6 && /AI|인공지능|생성형|GPT/i.test(quote) && noticeText(notice).includes(quote) ? result.aiRule : 'unstated';
   const rule = {aiRule,...(aiRule !== 'unstated' && {aiRuleQuote:quote})};
   if (aiRule === 'banned') return {feasible:false,reason:'마감이 가까운데 공고가 AI 사용을 제한해 새로 준비하기 어렵습니다.',...rule};
   // Only work the notice itself asks for counts, so each one has to come with its words, and the words have to be about it.
   const needs = result.needs.filter(({work,quote}) => beyondChat[work].test(quote));
-  if (result.needs.length && !needs.length && !(result.feasible && result.steps.length)) return 'needs에 고른 일을 공고가 요구한다는 근거가 없습니다. needs를 비우고 feasible, reason, steps를 다시 쓰세요.';
+  if (result.needs.length && !needs.length && !(result.feasible && result.steps.length)) return 'needs에 고른 일을 공고가 요구한다는 근거가 없습니다. needs를 비우세요. 제출물의 종류를 알 수 있으면 feasible을 true로 하고 steps까지 쓰세요.';
   const unproven = needs.filter(({quote}) => plain(quote).length < 4 || !noticeText(notice).includes(plain(quote)));
   if (unproven.length) return 'needs의 “' + unproven[0].work + '”에 적은 quote가 공고 원문에 없습니다. 원문을 글자 그대로 옮기거나, 공고가 요구하지 않으면 needs에서 빼세요.';
   if (needs.length) return {feasible:false,reason:'마감이 가까워 보류합니다. AI가 대신하기 어려운 작업이 필요합니다: ' + [...new Set(needs.map(({work}) => work))].join(', ') + '.',needs,...rule};
   const reason = plain(result.reason).slice(0,200);
   if (reason.length < 10 || inventsPast(reason)) return 'reason에는 이 공고의 제출물과 남은 시간을 근거로 판단한 이유를 한 문장으로 쓰세요.';
   if (!result.feasible) return {feasible:false,reason:'마감이 가까워 보류합니다. ' + reason,...rule};
-  const made = result.steps.map(step => ({title:plain(step.title).slice(0,80),minutes:Math.round(step.minutes),request:step.request.trim(),format:plain(step.format),check:plain(step.check).slice(0,200)}));
+  const made = result.steps.map(step => ({title:plain(step.title).slice(0,80),minutes:Math.round(step.minutes),request:step.request.trim(),part:plain(step.part),format:plain(step.format),check:plain(step.check).slice(0,200)}))
+    .filter(step => !asksForResults.test([step.title,step.request,step.format].join(' ')));
   const total = made.reduce((sum,step) => sum + step.minutes,0);
-  if (made.length < 2 || made.length > 4 || made.some(step => !step.title || !step.format || !step.check || step.minutes < 5)) return '작업 단계는 2개에서 4개로, 단계마다 5분 이상으로 쓰고 빈칸을 두지 마세요.';
+  if (made.length < 2 || made.length > 4 || made.some(step => !step.title || !step.format || !step.check || step.minutes < 5)) return '작업 단계는 테스트 결과나 피드백 반영을 빼고 2개에서 4개로, 단계마다 5분 이상으로 쓰고 빈칸을 두지 마세요.';
   // Too long a plan is shortened evenly to fit the hours that are left.
   if (total > middleMinutes(hours)) for (const step of made) step.minutes = Math.max(5,Math.floor(step.minutes * middleMinutes(hours) / total / 5) * 5);
-  if (made.some(step => step.request.length < 40 || step.request.length > 700)) return 'request는 단계마다 40자 이상 700자 이하로 쓰세요.';
+  if (made.some(step => step.request.length < (draft ? 30 : 60) || step.request.length > 700)) return 'request는 단계마다 60자 이상 700자 이하로, 무엇을 담을지까지 쓰세요.';
+  // With a saved draft each step names the part of it to finish, in the draft's own words.
+  const inDraft = part => part.length >= 4 && part.length <= 120 && plain(draft).includes(part);
+  if (draft && strict && made.filter(step => inDraft(step.part)).length < 2) return 'part에 savedDraft에 있는 구절을 글자 그대로 옮기세요. 단계마다 초안의 서로 다른 부분을 고르고, 그 부분을 완성하는 단계로 다시 쓰세요.';
   // Each prompt has to work when pasted on its own, so the notice and the ground rules are added here.
   const about = '[공고] ' + notice.title + '\n[공식 주소] ' + notice.source + '\n[접수 마감] ' + notice.closes + (notice.closesTime ? ' ' + notice.closesTime : '');
   const facts = '\n[공고 내용 일부] ' + plain(notice.officialTask || notice.summary).slice(0,400);
-  const care = '\n\n모르는 사실, 수치, 제출 조건은 지어내지 말고 [확인 필요]로 표시해 줘.';
+  const care = '\n\n모르는 사실, 수치, 제출 조건은 지어내지 말고 [확인 필요]로 표시해 줘. 실제로 하지 않은 테스트나 조사의 결과도 쓰지 마.';
   const [first,last] = splitMinutes(hours);
   const steps = [
     {title:'제출 요건 정리하기',minutes:first,prompt:'아래에 공고 원문을 붙여 넣을게. 제출물, 형식과 분량, 심사 기준, 마감 시각, AI 사용 규정을 표로 정리하고, 마감까지 꼭 해야 할 일을 순서대로 적어 줘. 원문에 없는 항목은 [확인 필요]로 표시해 줘.\n\n' + about + '\n\n[공고 원문 붙여넣기]',
       check:'공식 공고를 열어 AI 사용이 허용되는지와 제출 형식이 표와 같은지 확인합니다.'},
-    ...made.map(({request,format,...step}) => ({...step,prompt:request + '\n\n[결과 형식] ' + format + care + '\n\n' + about + facts + '\n[내 목표] ' + profile.goal + '\n\n[앞 단계 결과 붙여넣기]'})),
+    ...made.map(({request,format,part,...step}) => ({...step,prompt:(draft && inDraft(part) ? '아래 초안의 “' + part + '” 부분을 이어서 완성할 거야. ' : '') + request + '\n\n[결과 형식] ' + format + care + '\n\n' + about + facts + '\n[내 목표] ' + profile.goal + '\n\n[앞 단계 결과 붙여넣기]'})),
     {title:'점검하고 직접 제출하기',minutes:last,prompt:'아래에 제출 요건과 완성한 제출물을 붙여 넣을게. 요건마다 충족, 부족, 확인 필요로 나눠 표로 점검하고, 근거 없는 주장과 어색한 문장을 짚어 고친 문장을 제안해 줘. 새로운 사실은 더하지 말고, 확인이 안 되는 내용은 [확인 필요]로 표시해 줘.\n\n' + about + '\n\n[제출 요건 붙여넣기]\n\n[완성한 제출물 붙여넣기]',
       check:'사실과 형식을 직접 확인한 뒤 공식 사이트에서 제출합니다.'},
   ];
   return {feasible:true,reason,...rule,hours,minutes:steps.reduce((sum,step) => sum + step.minutes,0),steps};
+}
+// The user's saved draft and approved records go into the making steps, so the outside AI starts from them.
+export function withMine(rush, draft, records) {
+  if (!rush || (!draft && !records.length)) return rush;
+  const mine = (draft ? '[내가 저장한 초안] 새로 정하지 말고 이 초안을 이어서 발전시켜 줘.\n' + draft.slice(0,3000) + '\n\n' : '') +
+    (records.length ? '[내 활동 기록] 관련 있을 때만 쓰고, 여기에 없는 경험은 지어내지 마.\n' + records.map(({title,text}) => '- ' + title + ': ' + plain(text.replace(/^#+\s*/gm,'')).slice(0,400)).join('\n') + '\n\n' : '');
+  return {...rush,mine:[draft && '저장한 초안',records.length && '활동 기록'].filter(Boolean).join('과 '),
+    steps:rush.steps.map(step => ({...step,prompt:step.prompt.replace('[앞 단계 결과 붙여넣기]',() => mine + '[앞 단계 결과 붙여넣기]')}))};
 }
 const pastCorrection = '\n\n이전 시도는 사용자의 과거 경험을 문장으로 썼습니다. 경험은 앱이 따로 표시하므로 과거에 한 일이나 겪은 일을 언급하지 말고 이번에 할 일만 쓰세요.';
 
@@ -207,7 +238,7 @@ export async function useDeepAgent(kind, notice, context) {
   const ideaSchema = z.object({title:z.string(),pitch:z.string(),fit:z.string(),deliverable:z.string(),experienceRef:z.string(),experienceUse:z.string()});
   const rush = kind === 'rush';
   const rushSchema = z.object({needs:z.array(z.object({work:z.enum(Object.keys(beyondChat)),quote:z.string()})),feasible:z.boolean(),reason:z.string(),aiRule:z.enum(['allowed','banned','unstated']),aiRuleQuote:z.string(),
-    steps:z.array(z.object({title:z.string(),minutes:z.number(),request:z.string(),format:z.string(),check:z.string()}))});
+    steps:z.array(z.object({title:z.string(),minutes:z.number(),part:z.string(),request:z.string(),format:z.string(),check:z.string()}))});
   const format = rush ? rushSchema : ideas ? z.object({ideas:z.array(ideaSchema).length(2)}) : official
     ? z.object({recommend:z.boolean(),evidenceQuote:z.string(),why:z.string(),nextStep:z.string(),text:responseText})
     : autonomous
@@ -225,7 +256,7 @@ export async function useDeepAgent(kind, notice, context) {
     read('read_context','프로필, 이전 역할이 넘긴 결과와 Orbit Log를 읽습니다.',context),
   ];
   // Long instructions go straight to the subagent; passing them through the coordinator makes it write them out again.
-  const rushTask = rush ? '\n\n작업: ' + '마감이 가까운 공고입니다. 사용자가 Claude나 ChatGPT 같은 대화형 AI를 직접 쓰면 ' + context.rushHours + '시간 안에 제출물을 완성할 수 있는지 판단하세요. 먼저 needs에 제출물을 만들려면 꼭 해야 하는데 대화형 AI가 대신할 수 없는 일을 고르고, quote에 공고가 그 일을 요구하는 구절을 글자 그대로 옮기세요. 공고에 그런 구절이 없으면 고르지 마세요. 팀 참가를 필수로 정한 공고만 여러 사람의 참여에 해당합니다. 연구 성과나 실험·계산·검증 결과를 내는 대회는 실험이나 데이터 분석이, 예측 성능을 겨루는 대회는 모델 학습이 필요합니다. 글, 기획안, 제안서, 간단한 앱이나 에이전트 시제품은 AI로 만들 수 있으므로 needs를 비우세요. needs가 비어 있고 제출물의 종류를 알 수 있으면 feasible은 true입니다. reason에는 이 공고의 제출물을 들어 그렇게 판단한 이유를 합니다체 한 문장으로 쓰세요. aiRule은 공고 원문이 AI 사용을 허용하면 allowed, 금지하면 banned, 언급이 없으면 unstated이고, allowed나 banned면 aiRuleQuote에 해당 원문 한 구절을 글자 그대로 옮기고 아니면 비우세요. feasible이 true면 steps에 제출물을 만드는 단계 2~4개를 순서대로 쓰세요. 공고 요건을 정리하는 첫 단계와 점검·제출하는 마지막 단계는 앱이 붙이므로 쓰지 마세요. minutes의 합계는 ' + middleMinutes(context.rushHours) + '을 넘기지 마세요. request는 사용자가 AI에게 보내는 부탁입니다. "~해 줘"로 끝나는 말로 쓰고, 이 공고의 주제에 맞춰 무엇을 만들지, 무엇을 담을지, 정할 것이 있으면 먼저 후보 세 개를 내 달라는 요청까지 150~400자로 구체적으로 쓰세요. 예: 반복되는 일 하나를 줄이는 에이전트 후보 세 개를 표로 비교해 줘. 내가 하나를 고르면 입력, 처리 순서, 출력, 실패했을 때의 처리까지 정리해 줘. format에는 받을 결과의 형식과 분량을 쓰세요. check에는 AI의 답에서 사람이 확인할 점을 한 문장으로 쓰세요. 공고에 없는 제출 요건과 수상 가능성은 쓰지 마세요. 사용자의 경험이나 생각이 필요한 글이면 지어내지 말고, AI가 사용자에게 먼저 질문하도록 부탁하는 말을 넣으세요. false면 steps는 비우세요.' : '';
+  const rushTask = rush ? '\n\n작업: ' + '마감이 가까운 공고입니다. 사용자가 Claude나 ChatGPT 같은 대화형 AI를 직접 쓰면 ' + context.rushHours + '시간 안에 제출물을 완성할 수 있는지 판단하세요. 먼저 needs에 제출물을 만들려면 꼭 해야 하는데 대화형 AI가 대신할 수 없는 일을 고르고, quote에 공고가 그 일을 요구하는 구절을 글자 그대로 옮기세요. 공고에 그런 구절이 없으면 고르지 마세요. 팀 참가를 필수로 정한 공고만 여러 사람의 참여에 해당합니다. 연구 성과나 실험·계산·검증 결과를 내는 대회는 실험이나 데이터 분석이, 예측 성능을 겨루는 대회는 모델 학습이 필요합니다. 글, 기획안, 제안서, 간단한 앱이나 에이전트 시제품은 AI로 만들 수 있으므로 needs를 비우세요. needs가 비어 있고 제출물의 종류를 알 수 있으면 feasible은 true입니다. reason에는 이 공고의 제출물을 들어 그렇게 판단한 이유를 합니다체 한 문장으로 쓰세요. aiRule은 공고 원문이 AI 사용을 허용하면 allowed, 금지하면 banned, 언급이 없으면 unstated이고, allowed나 banned면 aiRuleQuote에 해당 원문 한 구절을 글자 그대로 옮기고 아니면 비우세요. feasible이 true면 steps에 제출물을 만드는 단계 2~4개를 순서대로 쓰세요. 공고 요건을 정리하는 첫 단계와 점검·제출하는 마지막 단계는 앱이 붙이므로 쓰지 마세요. minutes의 합계는 ' + middleMinutes(context.rushHours) + '을 넘기지 마세요. ' + (context.savedDraft ? '사용자는 이 공고를 위해 초안을 이미 저장했습니다(맨 아래 <초안>). 주제와 대상을 새로 정하는 단계는 쓰지 말고, 이 초안에 적힌 것을 실제 제출물로 완성하는 단계만 쓰세요. 단계마다 part에 초안에서 그 단계가 완성할 기능이나 문단을 나타내는 구절(4~60자)을 글자 그대로 옮기고, title과 request도 그 부분의 이름으로 쓰세요. 조사나 기술 선정만 하는 단계는 쓰지 말고, 마지막 단계에서는 제출할 본체(작동하는 코드 전체나 완성된 원고)를 받게 하세요. ' : 'part는 비우세요. ') + '대화형 AI는 프로그램을 실행하거나 시험하거나 화면을 볼 수 없으니 코드, 문서, 표, 점검표처럼 글로 받을 수 있는 것만 부탁하세요. 하지 않은 사용자 테스트나 조사의 결과, 피드백 반영은 부탁하지 마세요. experiences는 사용자가 실제로 한 활동이며 관련 있을 때만 어떤 부분에 쓸지 정하는 데 참고하세요. 초안과 활동 기록의 본문은 앱이 프롬프트 뒤에 붙입니다. request는 사용자가 AI에게 보내는 부탁입니다. 어느 대회에나 쓸 수 있는 부탁(예: 기능을 개선해 줘, UI를 다듬어 줘)은 쓰지 말고 이 공고에서 만들 것의 이름과 들어갈 항목을 적으세요. "~해 줘"로 끝나는 말로 쓰고, 이 공고의 주제에 맞춰 무엇을 만들지, 무엇을 담을지, 정할 것이 있으면 먼저 후보 세 개를 내 달라는 요청까지 150~400자로 구체적으로 쓰세요. 예: 반복되는 일 하나를 줄이는 에이전트 후보 세 개를 표로 비교해 줘. 내가 하나를 고르면 입력, 처리 순서, 출력, 실패했을 때의 처리까지 정리해 줘. format에는 받을 결과의 형식과 분량을 쓰세요. check에는 AI의 답에서 사람이 확인할 점을 한 문장으로 쓰세요. 공고에 없는 제출 요건과 수상 가능성은 쓰지 마세요. 사용자의 경험이나 생각이 필요한 글이면 지어내지 말고, AI가 사용자에게 먼저 질문하도록 부탁하는 말을 넣으세요. false면 steps는 비우세요.' + (context.savedDraft ? '\n\n<초안>\n' + context.savedDraft + '\n</초안>' : '') : '';
   const agent = createDeepAgent({
     name:'omo-coordinator',
     model:new ChatOpenAI({model:process.env.OPENAI_MODEL || 'gpt-4.1-mini',timeout:45000,maxRetries:0,callbacks:[countTokens]}),
@@ -274,7 +305,7 @@ export async function useDeepAgent(kind, notice, context) {
     const resultData = parsed.data;
     const delegation = {coordinator:'omo-coordinator',subagent:role,tool:'task',toolCallId:delegated.id};
     if (rush) {
-      const plan = readRushPlan(resultData,notice,context.profile,context.rushHours);
+      const plan = readRushPlan(resultData,notice,context.profile,context.rushHours,context.savedDraft,attempt === 0);
       if (typeof plan !== 'string') return {plan,calls:[...calls],delegation,usage};
       correction = '\n\n이전 시도를 쓸 수 없었습니다. ' + plan;
       continue;

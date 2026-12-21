@@ -229,3 +229,20 @@ test('본문 끝이 잘린 채 다시 온 공고는 새 버전으로 보지 않�
   assert.equal(keepFullText({id:'a',...full},{...cut,eligibility:'대학생'}).eligibility,'대학생');
   assert.equal(keepFullText(undefined,cut),cut);
 });
+
+test('활동이 아닌 공고와 목표와 무관한 공고는 보류하지 않고, 봉사자 요건을 읽는다', () => {
+  const base = {officialSource:'culture',skills:['교육'],opens:'2026-12-01',closes:'2027-01-31',summary:'안내',eligibilityCheck:'확인 못 함'};
+  const profile = {goal:'교육',role:'대학생',hours:4,birthYear:2003};
+  const judge = (notice,changes) => evaluate({...base,...notice},{...profile,...changes},'2026-12-21').status;
+  assert.equal(judge({title:'2027년 상반기 교육실 수시대관 공고',officialTask:'교육 공간'}),'silent');
+  assert.equal(judge({title:'대관령 음악 교육 봉사자 모집',officialTask:'교육 활동'}),'hold');
+  assert.equal(judge({title:'합창단 모집',officialTask:'합창 연습'}),'silent');
+  assert.equal(judge({title:'합창단 모집'}),'hold');
+  const volunteer = {title:'돌봄센터 봉사자',officialTask:'학습 지도',eligibilityCheck:undefined,eligibility:'3. 자원봉사자 요건 : 성인 (20~60세)'};
+  assert.equal(judge(volunteer),'recommended');
+  assert.equal(judge(volunteer,{birthYear:2008}),'hold');
+  assert.equal(judge(volunteer,{birthYear:undefined}),'hold');
+  const student = {...volunteer,eligibility:'4. 활동인원 : 1명 (대학생 봉사생 모집)'};
+  assert.equal(judge(student),'recommended');
+  assert.equal(judge(student,{role:'직장인'}),'hold');
+});

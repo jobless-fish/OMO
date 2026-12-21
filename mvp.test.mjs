@@ -306,6 +306,13 @@ test('마감까지 쓸 수 있는 시간을 따지고, 촉박하면 AI 작업 �
   const plan = readRushPlan(answer,notice,profile,6);
   assert.deepEqual([plan.minutes,plan.steps.length],[170,4]);
   assert.ok(plan.steps.every(item => item.prompt.includes(notice.source) && item.prompt.includes('[확인 필요]')));
+  // A step that would have the AI invent test results is left out.
+  assert.equal(readRushPlan({...answer,steps:[step,step,{...step,title:'사용자 테스트',format:'테스트 계획 및 결과 보고서'}]},notice,profile,6).steps.length,4);
+  // With a saved draft, the steps have to finish parts that are really in it.
+  assert.match(readRushPlan(answer,notice,profile,6,'첫 장면과 마지막 문단'),/글자 그대로/);
+  assert.equal(readRushPlan(answer,notice,profile,6,'첫 장면과 마지막 문단',false).feasible,true);
+  const parts = {...answer,steps:[{...step,part:'첫 장면과'},{...step,part:'마지막 문단'}]};
+  assert.match(readRushPlan(parts,notice,profile,6,'첫 장면과 마지막 문단').steps[1].prompt,/^아래 초안의 “첫 장면과” 부분/);
   // A plan that is too long is cut down to the hours that are left.
   assert.equal(readRushPlan(answer,notice,profile,2).minutes,120);
   assert.equal(readRushPlan({...answer,aiRule:'banned',aiRuleQuote:'생성형 AI 사용을 금지합니다.'},notice,profile,6).feasible,false);
@@ -323,4 +330,19 @@ test('추천 이유는 목표를 담고 확인하지 않은 조건을 말하지 
   assert.ok(usableReason('반도체 분과 문제를 푸는 모델을 만들며 개발 역량을 연습할 수 있습니다.','개발'));
   assert.ok(!usableReason('반도체 분과 문제를 푸는 모델을 만드는 대회입니다.','개발'));
   assert.ok(!usableReason('개발 역량이 있으면 수상에 유리한 대회입니다.','개발'));
+});
+
+import {withMine} from './agent.mjs';
+test('AI 작업 프롬프트에는 저장한 초안과 승인한 활동만 만드는 단계에 들어간다', () => {
+  const rush = {steps:[{prompt:'요건 정리'},{prompt:'만들기\n\n[앞 단계 결과 붙여넣기]'}]};
+  assert.equal(withMine(rush,'',[]),rush);
+  const mine = withMine(rush,'초안 $& 본문',[{title:'야간경제 해커톤',text:'## 맡은 역할\n팀장'}]);
+  assert.equal(mine.steps[0].prompt,'요건 정리');
+  assert.match(mine.steps[1].prompt,/초안 \$& 본문[\s\S]*야간경제 해커톤: 맡은 역할 팀장[\s\S]*\[앞 단계 결과 붙여넣기\]$/);
+  assert.equal(mine.mine,'저장한 초안과 활동 기록');
+});
+
+import {draftCore} from './agent.mjs';
+test('AI 작업 순서에 넘기는 초안에서 예전 일정은 뺀다', () => {
+  assert.equal(draftCore('# 제목\n## 방법\n요약한다\n## 첫 주에 할 일 (총 6시간)\n- 조사 1시간\n## 결과\n목록'),'# 제목\n## 방법\n요약한다\n## 결과\n목록');
 });

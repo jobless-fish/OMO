@@ -159,7 +159,7 @@ function selectField($,selector,label) {
 
 function eligibilityExcerpt(body) {
   const lines = body.split(/\r?\n/).map(compact).filter(Boolean);
-  const pattern = /(?:지원|신청|모집|참가|참여|응모|공모|교육)\s*(?:자격|대상)|자격\s*[:：]|대상\s*[:：]|신청 불가|신청 가능/;
+  const pattern = /(?:지원|신청|모집|참가|참여|응모|공모|교육)\s*(?:자격|대상)|자격\s*[:：]|대상\s*[:：]|봉사자\s*요건|신청\s*주체|대학생\s*(?:자원)?봉사(?:생|자)\s*모집|신청 불가|신청 가능/;
   const relevant = [];
   for (let i = 0; i < lines.length; i++) {
     if (!pattern.test(lines[i])) continue;
@@ -271,7 +271,7 @@ export function readOfficial(source,entry,html) {
     eligibility:eligibility ? eligibility.slice(0,900) : undefined,
     summary:summary || '공식 상세 공고에서 참여 내용을 확인할 수 있습니다.',
     evidence:facts || title, opens:start?.day, closes:end?.day, closesTime:end?.time, activitySchedule:activitySchedule(activityText),
-    eligibilityCheck:eligibility ? undefined : '공식 본문에서 지원 자격을 확인하지 못했습니다.',
+    eligibilityCheck:eligibility ? undefined : (activity || summary) ? '공식 본문에서 지원 자격을 확인하지 못했습니다.' : '본문을 글로 읽을 수 없어(이미지나 첨부파일) 지원 자격을 확인하지 못했습니다.',
     scheduleConflict:Boolean(conflict),
     action:'공식 공고의 참가 조건과 제출 방법 확인하기',
   });

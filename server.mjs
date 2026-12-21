@@ -3,7 +3,7 @@ import {mkdir, readFile, writeFile, rename} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createHash, randomUUID, timingSafeEqual} from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
-import {notices, goals, today, evaluate, portfolio, productionPreview, useDeepAgent, officialPolicyVersion, planFor, timeLeft, experienceSection} from './agent.mjs';
+import {notices, goals, today, evaluate, portfolio, productionPreview, useDeepAgent, officialPolicyVersion, planFor, timeLeft, withMine, draftCore, experienceSection} from './agent.mjs';
 import {notTyped, orbitTurn} from './chat.mjs';
 import {folioMarkdown, folioPage, folioStyles, inventedNumbers, recordSections} from './folio.mjs';
 import {digest, noticeChanges, revisionKey, scanInbox, sourceKey} from './inbox.mjs';
@@ -119,6 +119,7 @@ function orbitContext(snapshot) {
   return {experiences:pick('portfolio'),unfinishedDrafts:pick('production')};
 }
 
+const savedDraft = (snapshot,id) => { const draft = snapshot.projects?.[id]?.draft; return draft?.saved && !draft.demo ? draft.text : ''; };
 async function reviewNotice(next, notice, historicalRequested, date, batchId, file, trigger, sourcePage) {
   const historical = historicalRequested && notice.id === 'festival';
   const context = {profile:next.profile, ...orbitContext(next), date, historical, ...((file || notice.officialSource) && {automatic:true})};
@@ -141,7 +142,7 @@ async function reviewNotice(next, notice, historicalRequested, date, batchId, fi
   let usage = result.usage;
   if (decision.rushHours && !duplicate && decision.status === 'recommended') {
     if (live) {
-      const outcome = await runModel('rush',notice,{profile:context.profile,date,rushHours:decision.rushHours});
+      const outcome = await runModel('rush',notice,{profile:context.profile,date,rushHours:decision.rushHours,experiences:context.experiences,...(savedDraft(next,notice.id) && {savedDraft:draftCore(savedDraft(next,notice.id)).slice(0,2500)})});
       const {feasible,reason,...rush} = outcome.plan;
       usage = Object.fromEntries(Object.entries(outcome.usage).map(([name,count]) => [name,count + (usage?.[name] || 0)]));
       if (feasible) {
@@ -554,7 +555,7 @@ function currentCard(item,card,profile = state.profile) {
   const time = timeLeft(item,profile,today())?.text;
   // Close to the deadline a recommendation stands only with a work plan made for the hours that are left.
   const waiting = rule.rushHours && (!card.rush || card.rush.minutes > rule.rushHours * 60);
-  return waiting || rule.status === 'hold' ? {...card,status:'hold',reason:waiting ? '마감이 가까워져 남은 시간 안에 끝낼 수 있는지 다시 확인하고 있어요.' : rule.reason,action:undefined,confirm:undefined,detail:undefined,rush:undefined,time} : {...card,time};
+  return waiting || rule.status === 'hold' ? {...card,status:'hold',reason:waiting ? '마감이 가까워져 남은 시간 안에 끝낼 수 있는지 다시 확인하고 있어요.' : rule.reason,action:undefined,confirm:undefined,detail:undefined,rush:undefined,time} : {...card,time,...(card.rush && {rush:withMine(card.rush,savedDraft(state,item.id),orbitLog(state).filter(entry => entry.kind === 'portfolio' && !entry.demo).slice(0,2))})};
 }
 function findOpportunities({goal,keyword,kind = 'activity',employment}) {
   const wanted = {...state.profile,...(goal && {goal})};
