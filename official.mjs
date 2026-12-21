@@ -5,9 +5,9 @@ import {goalsForDuties} from './jobs.mjs';
 // Check a site's robots.txt and terms before adding it. 경기청년포털 was removed: its robots.txt disallows general bots.
 export const officialSources = [
   {id:'aifactory',name:'AIFactory',url:'https://aifactory.space/ko/competition'},
-  {id:'culture',name:'문화포털 문화지원사업',url:'https://www.culture.go.kr/portal/cltBnf/cltSup/list.do?menuNo=200104'},
+  {id:'culture',name:'문화포털 문화지원사업',url:'https://www.culture.go.kr/portal/cltBnf/cltSup/list.do?menuNo=200104',files:'.cs-view .dbdata'},
   {id:'storyum',name:'스토리움 공모 소식',url:'https://www.storyum.kr/story/progrm/master/listStart.do?menuNo=500004'},
-  {id:'incheon',name:'인천시 교육·봉사',url:'https://www.incheon.go.kr/jobs/main/support/volunteer/list.do?vltrFldCdList=%EA%B5%90%EC%9C%A1'},
+  {id:'incheon',name:'인천시 교육·봉사',url:'https://www.incheon.go.kr/jobs/main/support/volunteer/list.do?vltrFldCdList=%EA%B5%90%EC%9C%A1',files:'#section_02 .cm_box1'},
   // Both lists point to the same postings, so they share the notice source 'alio'. work_type: youth interns. career: entry level.
   {id:'alio',kind:'job',name:'잡알리오 청년인턴',url:'https://job.alio.go.kr/recruit.do?work_type=R1060&work_type=R1070&ing=2'},
   {id:'alio-entry',noticeSource:'alio',kind:'job',name:'잡알리오 신입',url:'https://job.alio.go.kr/recruit.do?career=R2010&career=R2030&ing=2&detail_code=R600020&detail_code=R600001&detail_code=R600004&detail_code=R600008'},
@@ -160,13 +160,43 @@ function selectField($,selector,label) {
 function eligibilityExcerpt(body) {
   const lines = body.split(/\r?\n/).map(compact).filter(Boolean);
   const pattern = /(?:지원|신청|모집|참가|참여|응모|공모|교육)\s*(?:자격|대상)|자격\s*[:：]|대상\s*[:：]|봉사자\s*요건|신청\s*주체|대학생\s*(?:자원)?봉사(?:생|자)\s*모집|신청 불가|신청 가능/;
+  // A heading on its own says nothing yet: the conditions are the lines under it, up to the next heading.
+  const headingOnly = /^[^가-힣A-Za-z]*(?:지원|신청|모집|참가|참여|응모|공모|교육)?\s*(?:자격|대상)(?:\s*(?:및|과)\s*(?:자격|대상|조건))?[^가-힣A-Za-z0-9]*$/;
+  const nextHeading = /^(?:[■□◆◇●○▶▷◎★☆❍#<【[]|\d{1,2}\s*[.)]|[가-하]\s*[.)]|[ⅠⅡⅢⅣⅤ])\s*[^:：]{0,30}(?:기간|일정|일시|방법|주제|내용|분야|혜택|지원금|시상|상금|발표|문의|접수|제출|장소|규모|인원|유의|심사|개요|규격|분량)/;
   const relevant = [];
   for (let i = 0; i < lines.length; i++) {
-    if (!pattern.test(lines[i])) continue;
+    if (!pattern.test(lines[i]) && !headingOnly.test(lines[i])) continue;
+    if (headingOnly.test(lines[i])) {
+      const under = [];
+      for (let j = i + 1; j < lines.length && under.length < 8 && !nextHeading.test(lines[j]) && !headingOnly.test(lines[j]); j++) under.push(lines[j]);
+      if (under.length) relevant.push(lines[i].replace(/[\s:：]*$/,'') + ' : ' + under[0],...under.slice(1));
+      i += under.length;
+      continue;
+    }
     relevant.push(lines[i]);
     if (/[:：]\s*$/.test(lines[i]) && lines[i + 1]) relevant.push(lines[i + 1]);
   }
   return [...new Set(relevant)].join(' ').slice(0,900);
+}
+
+// The poster pictures in the text and the PDF of the notice, kept only when the text itself does not say who may apply.
+// Only sites marked with files are read this way: 스토리움's robots.txt turns AI crawlers away, so its pictures are left alone.
+function noticeFiles($,source,entry,body) {
+  if (!body) return [];
+  const here = new URL(source.url).origin;
+  const found = [];
+  const add = (address,name) => {
+    try {
+      const url = new URL(address.trim(),entry.url);
+      if (url.origin === here && !found.some(file => file.url === url.href)) found.push({url:url.href,name});
+    } catch { /* not an address */ }
+  };
+  const documents = $('a[href*="fileDown"],a[href$=".pdf"]').toArray().map(link => [$(link).attr('href'),compact($(link).text())])
+    .filter(([,name]) => /\.pdf$/i.test(name) && !/신청서|지원서|서식|양식|동의|계획서|증빙|서약/.test(name));
+  const main = documents.find(([,name]) => /공고|모집|요강|안내|공모/.test(name)) || documents[0];
+  if (main) add(...main);
+  else $(body).find('img[src]').slice(0,3).each((index,image) => add($(image).attr('src'),'본문 이미지 ' + (index + 1)));
+  return found;
 }
 
 // Some AIFactory contests state who may enter only in the sign-up form that ships with the page.
@@ -204,7 +234,7 @@ function readPosting(source,entry,$) {
 // reading the cut one as a new version made the same notice come up again and again.
 export function keepFullText(before,after) {
   const shorter = before?.officialTask && after.officialTask && before.officialTask.length > after.officialTask.length && before.officialTask.startsWith(after.officialTask);
-  if (!shorter || ['title','opens','closes','closesTime'].some(key => before[key] !== after[key]) || (after.eligibility && after.eligibility !== before.eligibility)) return after;
+  if (!shorter || before.readFrom || ['title','opens','closes','closesTime'].some(key => before[key] !== after[key]) || (after.eligibility && after.eligibility !== before.eligibility)) return after;
   const {id,...full} = before;
   return full;
 }
@@ -262,6 +292,7 @@ export function readOfficial(source,entry,html) {
   if (!title) throw new Error('공고 제목을 읽지 못했습니다.');
   const verifiedRange = registrationDates(range || '').length >= 2 ? range : entry.period || range;
   const [start,end] = registrationDates(verifiedRange || '');
+  const files = eligibility ? [] : noticeFiles($,source,entry,source.files);
   const facts = [activity || summary, eligibility, verifiedRange].filter(Boolean)
     .map((part,index) => part.slice(0,index === 0 ? 750 : 310)).join('\n');
   return parseNotice({
@@ -272,7 +303,7 @@ export function readOfficial(source,entry,html) {
     summary:summary || '공식 상세 공고에서 참여 내용을 확인할 수 있습니다.',
     evidence:facts || title, opens:start?.day, closes:end?.day, closesTime:end?.time, activitySchedule:activitySchedule(activityText),
     eligibilityCheck:eligibility ? undefined : (activity || summary) ? '공식 본문에서 지원 자격을 확인하지 못했습니다.' : '본문을 글로 읽을 수 없어(이미지나 첨부파일) 지원 자격을 확인하지 못했습니다.',
-    scheduleConflict:Boolean(conflict),
+    files, scheduleConflict:Boolean(conflict),
     action:'공식 공고의 참가 조건과 제출 방법 확인하기',
   });
 }

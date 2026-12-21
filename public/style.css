@@ -482,3 +482,15 @@ main{transition:opacity .35s}
 .rush li .secondary{margin:6px 0 0}
 .chat-cards:has(.rush[open]){align-items:start}
 .chat-card:has(.rush[open]){grid-column:1/-1}
+.trace{margin:14px 0}
+.trace ul{display:grid;gap:10px;margin:10px 0 0;padding:0;list-style:none}
+.trace li{display:grid;gap:2px}
+.trace li .text-button{justify-self:start;text-align:left}
+.trace .unknown span{text-decoration:underline wavy #d0563f;text-underline-offset:4px}
+.trace small,.time-form small{color:var(--muted)}
+.time-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:16px 0}
+.time-form label{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0}
+.time-form input{width:72px;margin:0}
+.time-form small{flex-basis:100%}
+#recommendation-stats{margin-bottom:16px}
+#recommendation-stats ul{padding-left:18px}

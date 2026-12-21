@@ -1,12 +1,14 @@
 import { readFile } from 'node:fs/promises';
-import {evaluateJob} from './jobs.mjs';
+import {evaluateJob, shortRegion} from './jobs.mjs';
+import {inventedNumbers, recordSections} from './folio.mjs';
+import {pacedHours} from './trace.mjs';
 
 export const notices = JSON.parse(await readFile(new URL('./data/notices.json', import.meta.url), 'utf8'));
 export const goals = [...new Set(notices.flatMap(item => item.skills))];
 export const today = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Seoul'}).format(new Date());
 
 const skillTerms = {기획:/기획|설계|프로그램\s*구성/,글쓰기:/글쓰기|수필|기사|취재|대본|원고|작문/,영상:/영상|숏폼|촬영|편집/,협업:/협업|공동\s*(기획|제작|운영)|역할\s*분담/,교육:/교육|지도|멘토링/,소통:/소통|상담|진행|안내/,토론:/토론|토의|변론/,편집:/편집|교정|교열/,개발:/개발|구현|프로그래밍/};
-export const officialPolicyVersion = 9;
+export const officialPolicyVersion = 10;
 
 // Rooms to rent, loans and calls for businesses share the culture list with activities, but no person can join them.
 const notAnActivity = /대관(?!령)|입주\s*기업|공유오피스|가맹점|입점|제휴처|협찬|융자|대출|보증지원|인센티브|참가\s*기업|참여\s*업체|사업체|신문사|수요처|장비\s*대여/;
@@ -24,20 +26,33 @@ export function timeLeft(notice, profile, date) {
     (rush === undefined ? ' · 주 ' + profile.hours + '시간이면 약 ' + Math.round(hours) + '시간' : ' · 이번 주 시간을 몰아 쓰면 ' + (rush < 1 ? '1시간 미만' : '최대 ' + rush + '시간'))};
 }
 // The plan in a draft covers the first week, or only the days that are left when there are fewer.
-export function planFor(notice, profile, date) {
+export function planFor(notice, profile, date, factor = 1) {
   const left = timeLeft(notice,profile,date);
   const short = Boolean(left) && left.days < 7;
-  return {heading:short ? '마감 전까지 할 일' : '첫 주에 할 일',hours:short ? Math.max(1,left.rush) : profile.hours,...(left && {untilDeadline:left.text})};
+  return {heading:short ? '마감 전까지 할 일' : '첫 주에 할 일',hours:pacedHours(short ? Math.max(1,left.rush) : profile.hours,factor),...(factor > 1 && {pace:'이 사용자는 지난 작업에서 계획보다 ' + factor + '배 걸렸다. hours는 그만큼 줄인 값이다.'}),...(left && {untilDeadline:left.text})};
 }
 // Below this an entry cannot be made at the usual pace, so it is recommended only with an AI work plan that fits.
 // Sign-up style activities are not held to it.
 const hoursToStart = 3;
 const needsEntry = notice => /공모|해커톤|경진|대회|콘테스트|챌린지|문예|글쓰기/.test(notice.title + ' ' + notice.field);
 
+// Phrases taken from notices that used to be held although they are open to the public. The whole line has to match,
+// so any further condition in it still leads to a hold.
+const plainGroup = line => line.replace(/\s*(?:1일\s*)?\d+(?:\s*[~～-]\s*\d+)?\s*명(?:\s*(?:내외|이내))?\s*$/,'').replace(/\s*성별\s*무관\s*/,' ').replace(/[.。]\s*$/,'').trim();
+export function generalPublic(line) {
+  const text = plainGroup(line);
+  const older = ['대학원생','직장인'];
+  if (/^(?:(?:신인|기성|프로|아마추어)(?:\s*작가)?\s*(?:및|과|와|,|·)?\s*)*(?:구분\s*없이\s*)?(?:누구나|제한\s*없음)(?:\s*(?:참여|참가|지원|신청|응모)\s*가능)?$/.test(text)) return {};
+  if (/^(?:자원봉사활동을 희망하는\s*)?대학생\s*(?:및|,|·|또는)\s*일반(?:인)?\s*(?:\(\s*청소년\s*해당\s*안\s*됨\s*\))?$/.test(text)) return {age:19,roles:['대학생',...older]};
+  if (/^중학생\s*이상\s*[~～-]?\s*(?:성인)?$/.test(text)) return {age:13,roles:['대학생',...older]};
+  const adult = text.match(/^(?:만\s*)?(\d{2})\s*세\s*이상\s*(?:(?:대학생|성인)\s*(?:및|,|·)?\s*)*(?:봉사자|누구나)?\s*(?:등)?$/);
+  if (adult) return {age:+adult[1],roles:+adult[1] <= 20 ? older : []};
+}
+
 function officialEligibility(notice, profile, date) {
   const condition = notice.eligibility?.trim() || '';
   const hold = reason => ({status:'hold',reason});
-  const sourceClaim = condition.replace(/^(?:지원|신청|모집|참가|참여)\s*(?:자격|대상)\s*[:：]\s*/,'');
+  const sourceClaim = condition.replace(/^(?:[^가-힣A-Za-z0-9]|\d{1,2}\s*[.)])*(?:(?:지원|신청|모집|참가|참여|응모|공모|참석)\s*)?(?:자격|대상)\s*[:：]\s*/,'').replace(/^[-·•○\s]+/,'');
   if (/누구나 참여 가능/.test(condition) && /한국 국적자/.test(condition)) {
     // Open to anyone as a member, but the leader (or a solo entrant) has further requirements.
     if (/도메인 연구자/.test(condition)) return hold('공고가 요구하는 도메인 연구 경력과 AI 전문성을 프로필로 확인할 수 없습니다.');
@@ -62,6 +77,13 @@ function officialEligibility(notice, profile, date) {
   if (/대학생\s*(?:자원)?봉사(?:생|자)\s*모집/.test(condition)) return profile.role === '대학생' ? undefined : hold('대학생을 모집하는 공고입니다.');
   const firstLine = sourceClaim.replace(/\s*※\s*팀 참여 시 인원 제한 없이 구성 가능\s*\(대표자 명의로 접수\)\s*$/,'').replace(/\s*\((?:개인\s*또는\s*팀\s*참가\s*가능|\d+명)\)\s*$/,'').trim();
   if (/^(?:국내외\s*)?누구나[.。]?$/.test(firstLine)) return;
+  const group = generalPublic(firstLine);
+  if (group) {
+    const grown = profile.birthYear ? Number(date.slice(0,4)) - profile.birthYear - 1 : undefined;
+    if (!group.age || (grown !== undefined ? grown >= group.age : group.roles.includes(profile.role))) return;
+    return hold(group.age + '세 이상이어야 해요. 내 정보에 출생 연도를 넣으면 확인할 수 있어요.');
+  }
+  if (/^대학생\s*(?:이상|누구나)?$/.test(plainGroup(firstLine))) return ['대학생',.../이상/.test(firstLine) ? ['대학원생'] : []].includes(profile.role) ? undefined : hold('대학생을 모집하는 공고입니다.');
   // "○○에 관심 있는 누구나" names a topic, not a restriction, unless the topic names a group of people.
   const topic = firstLine.match(/^([^.。,()※]{1,40})에 관심\s*있는 누구나\s*(?:\(개인 또는 팀\))?$/)?.[1];
   if (topic && !/학생|재학|졸업|전공|청년|성인|세\b|국민|국적|주민|시민|거주|소속|경력|직장|재직|여성|남성|작가|교사|전문가/.test(topic)) return;
@@ -100,6 +122,8 @@ export function evaluate(notice, profile, date, historical = false) {
     const eligibility = officialEligibility(notice,profile,date);
     if (eligibility?.status) return eligibility;
     if (eligibility?.confirm.length) confirm = eligibility.confirm;
+    // Read from a picture or a PDF: say where, so the user can check the original.
+    if (notice.readFrom) confirm = [...(confirm || []),notice.readFrom.name + (notice.readFrom.page ? ' ' + notice.readFrom.page + '쪽' : '') + '에서 읽은 지원 자격(' + notice.eligibility.replace(/\s+/g,' ').slice(0,60) + (notice.eligibility.length > 60 ? '…' : '') + ')이 원문과 같은지'];
   }
   // The numbers change every day, so they are shown separately and kept out of the reason that marks a repeat.
   const left = !historical && needsEntry(notice) ? timeLeft(notice,profile,date) : undefined;
@@ -136,8 +160,55 @@ const claimsPast = /(?:이전|과거|기존)(?:에|의)?\s[^.\n]{0,40}(?:경험|
 export const inventsPast = text => claimsPast.test(text);
 // Cuts an opening such as "○○ 경험을 바탕으로, " and keeps the rest of the sentence.
 export const withoutPastOpening = text => text.replace(/^[^.\n]*?(?<!사용자 |이용자 |고객 )경험을\s*(?:바탕|토대|기반|살려|살린|활용)[^,.\n]*,\s*/,'');
+// Takes out just the sentences that claim a past, keeping line breaks and headings.
+export const withoutPastSentences = text => text.split('\n').map(line => inventsPast(line) ? (line.match(/^[\s>*-]*/)[0] + (line.replace(/^[\s>*-]*/,'').match(/[^.!?]+[.!?]*\s*/g) || []).filter(sentence => !inventsPast(sentence)).join('')).trimEnd() : line)
+  .filter(line => !/^\s*[>*-]+\s*$/.test(line)).join('\n');
 export const experienceSection = past => '## 활용할 경험\n' + past.title + '\n' + past.text.split('\n')
   .map(line => line.replace(/^[\s>*-]+/,'').trim()).filter(line => line && !line.startsWith('#') && line !== past.title).map(line => '- ' + line).join('\n') + '\n\n';
+
+// An application is put together by the app: the posting's facts and the approved records are copied, and the model
+// writes only why, where each record would be used, and what the user wants to do there.
+export function applicationText(notice,{motive,uses,plan},records,rule) {
+  const chosen = uses.map(({experienceId,use}) => ({record:records.find(item => item.id === experienceId),use})).filter(({record}) => record);
+  const {job} = notice;
+  return ['# ' + notice.organization + ' 지원서 초안',
+    '## 지원할 자리\n- 공고: ' + notice.title + '\n- 직무: ' + job.duties.join(', ') + '\n- 고용형태: ' + job.type + '\n- 근무지: ' + shortRegion(job.region),
+    '## 지원 동기\n' + motive,
+    '## 직무와 연결되는 경험\n' + chosen.map(({record,use}) => ['### ' + record.title,...recordSections(record.text).flatMap(section => section.lines.map(line => '- ' + (/^[가-힣 ]{2,8}:\s/.test(line) ? '' : section.name + ': ') + line)),'- 활용 계획: ' + use].join('\n')).join('\n\n'),
+    '## 입사 후 하고 싶은 일\n' + plan,
+    '## 제출 전 확인할 것\n' + [...(rule.status === 'recommended' ? [] : ['지원할 수 있는지 먼저 확인: ' + rule.reason]),...(rule.confirm || []),
+      '기관이 정한 지원서 양식과 문항, 글자 수에 맞게 옮겼는지','블라인드 채용이면 학교 이름, 나이, 출신 지역이 드러나지 않는지'].map(item => '- ' + item).join('\n'),
+    '공식 공고: ' + notice.source].join('\n\n');
+}
+// The model writes only wishes and plans here. Wanting to gain experience is a wish, having it is a claim about the past.
+const wishes = /경험을?\s*(?:쌓(?:고|을|으며|으면서|기)|축적하(?:고|며|기))|경험하(?:며|고|여|면서|기)|경험할|(?:지원|확인|생각|판단)(?:했|하였|하게\s*되었)습니다/g;
+// A past-tense ending is any syllable that closes with ㅆ, such as 했, 올렸 or 이끌었. 있 and 겠 are not past.
+const pastTense = text => [...text.matchAll(/([가-힣])(?:습니다|다(?=[.!?\s]|$))/g)].some(([,letter]) => !'있겠'.includes(letter) && (letter.charCodeAt(0) - 0xac00) % 28 === 20);
+const claimsDeed = text => { const rest = text.replace(wishes,''); return inventsPast(rest) || /경험/.test(rest) || pastTense(rest); };
+// Takes the claims out instead of refusing the whole answer. The activity itself is already copied from its record,
+// so the use keeps only what it will be used for: "… 경험을 사업관리에 적용하겠습니다" becomes "사업관리에 적용하겠습니다".
+export function plainApplication({motive,uses,plan}) {
+  // The writer is the applicant, so "사용자의 목표" has to read "저의 목표".
+  const firstPerson = text => text.replace(/(?:사용자|지원자|본인|나)의(?=\s)/g,'저의').replace(/(?:사용자|지원자|본인)(?:는|은)(?=\s)/g,'저는').replace(/(^|\s)나는(?=\s)/g,'$1저는');
+  const plain = text => (firstPerson(text).trim().match(/[^.!?]+[.!?]*\s*/g) || []).filter(sentence => !claimsDeed(sentence)).join('').trim();
+  return {motive:plain(motive),plan:plain(plan),uses:uses.slice(0,2).map(item => ({experienceId:item.experienceId,use:plain(item.use.trim().replace(/^[^.\n]*(?:경험|경험한\s*역량)을\s*(?!쌓)/,''))}))};
+}
+// Says what is wrong with the model's part of an application, or nothing when it can be used.
+export function applicationProblem({motive,uses,plan},notice,context) {
+  const written = [motive,plan,...uses.map(item => item.use)].map(text => text.trim());
+  if (written.some(text => text.length < 15 || text.length > 700)) return '모든 항목을 15자 이상 700자 이하로 쓰세요. 과거에 한 일을 말한 문장은 앱이 빼므로 하고 싶은 일과 쓰임을 쓰세요.';
+  const known = new Set(context.experiences.map(item => item.id));
+  if (!uses.length || uses.some(item => !known.has(item.experienceId)) || new Set(uses.map(item => item.experienceId)).size !== uses.length) return 'uses에는 experiences에 있는 id만 하나씩 넣으세요.';
+  if (written.some(text => !/니다[.!]?$/.test(text))) return '모든 문장을 "~합니다", "~하겠습니다"로 끝내세요.';
+  if (written.some(claimsDeed)) return '사용자가 과거에 한 일은 앱이 기록에서 따로 옮깁니다. "경험"이라는 말과 과거형 문장을 쓰지 말고, 이 직무에서 하고 싶은 일과 쓰임만 "~하겠습니다", "~하고 싶습니다"로 쓰세요.';
+  // Each part is checked on its own, because the copied facts around them never change.
+  const before = context.currentDraft;
+  const partOf = heading => before?.split('## ' + heading + '\n')[1]?.split('\n\n')[0].trim() || '';
+  if (before && written.every(text => before.includes(text))) return '고친 곳이 없습니다. 요청(' + context.request + ')을 반영해 문장을 다시 쓰세요.';
+  if (before && asksShorter(context.request) && motive.length + plan.length >= partOf('지원 동기').length + partOf('입사 후 하고 싶은 일').length) return '이전보다 짧아지지 않았습니다. 요청(' + context.request + ')대로 motive와 plan을 더 짧게 쓰세요.';
+  const invented = inventedNumbers(written,[JSON.stringify(notice),...context.experiences.map(item => item.title + item.excerpt),context.request || '']);
+  if (invented.length) return '공고나 기록에 없는 숫자가 있습니다: ' + invented.join(', ') + '. 빼고 다시 쓰세요.';
+}
 
 // Adds up the hours in the draft's plan so it can be checked against the time the user has.
 export const plannedHours = text => {
@@ -239,12 +310,13 @@ export async function useDeepAgent(kind, notice, context) {
   const rush = kind === 'rush';
   const rushSchema = z.object({needs:z.array(z.object({work:z.enum(Object.keys(beyondChat)),quote:z.string()})),feasible:z.boolean(),reason:z.string(),aiRule:z.enum(['allowed','banned','unstated']),aiRuleQuote:z.string(),
     steps:z.array(z.object({title:z.string(),minutes:z.number(),part:z.string(),request:z.string(),format:z.string(),check:z.string()}))});
-  const format = rush ? rushSchema : ideas ? z.object({ideas:z.array(ideaSchema).length(2)}) : official
+  const application = kind === 'application';
+  const format = rush ? rushSchema : application ? z.object({motive:z.string(),uses:z.array(z.object({experienceId:z.string(),use:z.string()})),plan:z.string()}) : ideas ? z.object({ideas:z.array(ideaSchema).length(2)}) : official
     ? z.object({recommend:z.boolean(),evidenceQuote:z.string(),why:z.string(),nextStep:z.string(),text:responseText})
     : autonomous
     ? z.object({recommend:z.boolean(),text:responseText})
     : z.object({text:responseText});
-  const role = ({review:'oppo',rush:'outo',ideas:'obsio',production:'outo',portfolio:'outo'})[kind];
+  const role = ({review:'oppo',rush:'outo',ideas:'obsio',production:'outo',portfolio:'outo',application:'outo'})[kind];
   if (!role) throw new Error('지원하지 않는 OMO 작업입니다.');
   const personas = {
     oppo:'오포. 공식 공고 확인과 기회 판단을 맡는다. 짧게 브리핑하고 미확인 마감·혜택·일치율은 쓰지 않는다.',
@@ -268,7 +340,9 @@ export async function useDeepAgent(kind, notice, context) {
       ...(name === role && {responseFormat:toolStrategy(format)}),
     })),
   });
-  const task = rush
+  const task = application
+    ? '공공기관 채용 공고에 낼 지원서 초안의 문장을 쓰세요. motive는 이 기관과 직무에 지원하는 이유를 공고에서 확인한 직무와 사용자의 목표(profile.goal)로 두세 문장, uses는 experiences 가운데 이 직무에 쓸 수 있는 것을 1개나 2개 골라 experienceId에 id를 그대로 넣고 use에는 그 활동의 역할을 이 직무의 어떤 일에 쓰려는지 한 문장, plan은 입사 후 하고 싶은 일을 이 직무에 맞게 두세 문장으로 쓰세요. 본인이 쓴 것처럼 담백한 합니다체로 쓰세요. 사용자가 과거에 한 일과 결과는 앱이 기록에서 그대로 옮기므로 문장으로 쓰지 말고, "경험"이라는 말과 과거형 문장도 쓰지 마세요. 학력·경력 제한이 없다거나 고용형태가 맞는다는 것은 지원 동기가 아니므로 쓰지 말고, 맡게 될 일을 이유로 드세요. 기록에 없는 기술, 자격, 성과, 숫자를 더하지 마세요. 기관이 하는 사업은 공고에 있는 것만 쓰세요. 학교, 나이, 성별, 출신 지역은 쓰지 마세요. "열정", "최고" 같은 자랑도 쓰지 마세요.' + (context.currentDraft ? ' currentDraft는 이미 쓴 초안입니다. request대로 고쳐 쓰고, request가 건드리지 않은 내용은 유지하세요.' : context.request ? ' request는 사용자의 요구입니다. 위의 원칙을 지키는 범위에서 따르세요.' : '')
+    : rush
     ? '시스템 지시에 적힌 대로 마감 전에 끝낼 수 있는지 판단하고 작업 단계를 제출하세요.'
     : ideas
     ? '공고와 사용자 역량을 연결해 서로 다른 아이디어 2개를 제안하세요. brief가 있으면 두 아이디어 모두 그 분야와 규모를 따르고, 접근 방법이나 만들 결과물을 다르게 하세요. title은 짧은 제목, pitch는 무엇을 어떤 자료와 방법으로 만들지, fit은 공고 원문에서 확인한 연결 근거, deliverable은 만들 결과물 하나입니다. plan.untilDeadline이 있으면 마감까지 그 시간 안에 만들 수 있는 규모로 정하세요. fit에는 사용자의 경험이나 강점을 쓰지 마세요. experiences는 사용자가 실제로 한 활동이고, unfinishedDrafts는 저장만 하고 아직 실행하지 않은 계획입니다. unfinishedDrafts를 참여 경험, 이력, 역량으로 표현하지 말고 이어서 발전시킬 재료로만 쓰세요. ' + (context.experiences?.length ? 'experiences의 활동 이름에 드러난 주제를 첫 번째 아이디어의 주제로 삼으세요. 예를 들어 활동이 청소년 독서 캠프라면 청소년의 독서를 돕는 아이디어입니다. 두 번째 아이디어는 사용자가 맡았던 것과 같은 역할을 하는 사람을 돕는 것으로 정하세요. title과 pitch만 읽어도 어떤 사람의 어떤 일을 돕는지 드러나야 합니다. ' : '') + '실제로 이어받은 아이디어에만 experienceRef에 그 id를 넣고, experienceUse에는 이 아이디어의 어느 작업에 쓰는지 한 문장으로 쓰세요. 예: 대상 이용자를 정하고 일정을 관리하는 데 씁니다. title, pitch, fit, experienceUse에는 사용자가 과거에 한 일이나 겪은 일을 쓰지 마세요. 활동 이름과 기록은 앱이 따로 표시합니다. 이어받지 않으면 두 필드를 빈 문자열로 두세요. opportunity는 오포가 넘긴 판단입니다. 공모전이면 작품 제안으로, 모집형 활동이면 지원 또는 활동 제안으로 만드세요. 공고에 없는 형식을 제출 요건이라고 단정하지 마세요.'
@@ -310,6 +384,14 @@ export async function useDeepAgent(kind, notice, context) {
       correction = '\n\n이전 시도를 쓸 수 없었습니다. ' + plan;
       continue;
     }
+    if (application) {
+      const parts = plainApplication(resultData);
+      const problem = applicationProblem(parts,notice,context);
+      if (attempt === 2 && /^(?:고친 곳이|이전보다)/.test(problem || '')) throw new Error('요청대로 고친 문장을 만들지 못했어요. 어느 부분을 어떻게 바꿀지 조금 더 자세히 적어 주세요.');
+      if (!problem) return {parts,calls:[...calls],delegation,usage};
+      correction = '\n\n이전 시도를 쓸 수 없었습니다. ' + problem;
+      continue;
+    }
     if (ideas && resultData.ideas.length === 2) {
       const cleanIdeas = resultData.ideas.map(idea => Object.fromEntries(
         Object.entries(idea).map(([key,value]) => [key,withoutPastOpening(value.trim()).slice(0,key === 'title' ? 110 : 600)])));
@@ -325,6 +407,8 @@ export async function useDeepAgent(kind, notice, context) {
       }
       continue;
     }
+    // On the last try an otherwise usable draft is kept and only the invented sentences are taken out.
+    if (kind === 'production' && attempt === 2) resultData.text = withoutPastSentences(resultData.text);
     if (kind === 'production' && inventsPast(resultData.text)) {
       correction = pastCorrection;
       continue;
@@ -354,5 +438,6 @@ export async function useDeepAgent(kind, notice, context) {
       return {...resultData, calls:[...calls],delegation,usage};
     }
   }
+  console.error('Deep Agents:',kind,correction.trim().slice(0,160) || '형식에 맞는 결과가 없었습니다.');
   throw new Error('Deep Agents가 필수 근거를 모두 읽고 결과를 제출하지 못했습니다.');
 }

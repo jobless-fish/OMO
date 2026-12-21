@@ -3,12 +3,14 @@ import {mkdir, readFile, writeFile, rename} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createHash, randomUUID, timingSafeEqual} from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
-import {notices, goals, today, evaluate, portfolio, productionPreview, useDeepAgent, officialPolicyVersion, planFor, timeLeft, withMine, draftCore, experienceSection} from './agent.mjs';
+import {notices, goals, today, evaluate, portfolio, productionPreview, useDeepAgent, officialPolicyVersion, planFor, timeLeft, withMine, draftCore, experienceSection, applicationText, plannedHours} from './agent.mjs';
+import {filesKey, readFiles, withReading} from './attachments.mjs';
 import {notTyped, orbitTurn} from './chat.mjs';
 import {folioMarkdown, folioPage, folioStyles, inventedNumbers, recordSections} from './folio.mjs';
 import {digest, noticeChanges, revisionKey, scanInbox, sourceKey} from './inbox.mjs';
 import {askedFor, hasEmployment, shortRegion} from './jobs.mjs';
 import {collectOfficial, officialSources, refreshOfficialNotice, keepFullText} from './official.mjs';
+import {paceOf, pacedHours, recommendationStats, traceExperience} from './trace.mjs';
 
 const directory = resolve(process.env.EXPERIENCE_DATA_DIR || '.next-experience');
 await mkdir(directory, {recursive:true});
@@ -114,7 +116,8 @@ function orbitLog(snapshot) {
 
 // Approved activity records are things the user did; saved drafts are only plans. Keep them apart for the model.
 function orbitContext(snapshot) {
-  const recent = orbitLog(snapshot).filter(item=>!item.demo && item.kind !== 'folio').slice(0,6);
+  // An application is written for one employer, so it is not material for ideas about something else.
+  const recent = orbitLog(snapshot).filter(item=>!item.demo && item.kind !== 'folio' && !item.application).slice(0,6);
   const pick = kind => recent.filter(item=>item.kind === kind).map(({id,title,text})=>({id,title,excerpt:text.slice(0,430)}));
   return {experiences:pick('portfolio'),unfinishedDrafts:pick('production')};
 }
@@ -142,7 +145,7 @@ async function reviewNotice(next, notice, historicalRequested, date, batchId, fi
   let usage = result.usage;
   if (decision.rushHours && !duplicate && decision.status === 'recommended') {
     if (live) {
-      const outcome = await runModel('rush',notice,{profile:context.profile,date,rushHours:decision.rushHours,experiences:context.experiences,...(savedDraft(next,notice.id) && {savedDraft:draftCore(savedDraft(next,notice.id)).slice(0,2500)})});
+      const outcome = await runModel('rush',notice,{profile:context.profile,date,rushHours:Math.max(1,pacedHours(decision.rushHours,paceOf(next.timings).factor)),experiences:context.experiences,...(savedDraft(next,notice.id) && {savedDraft:draftCore(savedDraft(next,notice.id)).slice(0,2500)})});
       const {feasible,reason,...rush} = outcome.plan;
       usage = Object.fromEntries(Object.entries(outcome.usage).map(([name,count]) => [name,count + (usage?.[name] || 0)]));
       if (feasible) {
@@ -171,7 +174,7 @@ async function makeIdeas(next,notice,input) {
   }
   const checked = next.cards[notice.id];
   const previousRun = next.runs.find(run=>run.id === checked?.runId);
-  const context = {profile:next.profile,...orbitContext(next),brief:clean(input.brief,700),plan:planFor(notice,next.profile,today()),
+  const context = {profile:next.profile,...orbitContext(next),brief:clean(input.brief,700),plan:planFor(notice,next.profile,today(),paceOf(next.timings).factor),
     opportunity:checked && {status:checked.status,reason:checked.reason,action:checked.action,evidence:previousRun?.evidenceQuote,runId:previousRun?.id}};
   const result = live ? await runModel('ideas',notice,context) : productionPreview('ideas',notice,context);
   const ideas = result.ideas.map(idea=>({id:randomUUID(),...idea}));
@@ -186,11 +189,29 @@ async function makeDraft(next,notice,input) {
   const past = orbitLog(next).find(item=>item.id === idea.experience?.id && item.kind === 'portfolio' && !item.demo);
   const request = clean(input.request,500);
   const current = request && saved.draft?.idea.id === idea.id ? saved.draft.text.replace(past ? experienceSection(past) : '','') : '';
-  const context = {profile:next.profile,plan:planFor(notice,next.profile,today()),idea,brief:saved.brief,ideaRunId:saved.ideaRunId,...(request && {request}),...(current && {currentDraft:current})};
+  const context = {profile:next.profile,plan:planFor(notice,next.profile,today(),paceOf(next.timings).factor),idea,brief:saved.brief,ideaRunId:saved.ideaRunId,...(request && {request}),...(current && {currentDraft:current})};
   const result = live ? await runModel('production',notice,context) : productionPreview('production',notice,context);
   const text = clean((past ? experienceSection(past) : '') + result.text,12000);
   const handoff = log(next,{kind:'production',notice:notice.id,status:'created',source:notice.source,parentRunId:saved.ideaRunId,ideaId:idea.id,experienceId:past?.id,calls:result.calls,delegation:result.delegation,mode:live?'deepagents':'local',output:text,usage:result.usage});
   saved.draft = {id:randomUUID(),idea,title:idea.title,text,saved:false,demo:Boolean(saved.demo),runId:handoff.id,ideaRunId:saved.ideaRunId};
+}
+
+// Job applications use only what the user approved as done, and never the profile details an employer must not see.
+async function makeApplication(next,notice,input) {
+  const rule = evaluate(notice,next.profile,today());
+  if (!['recommended','hold'].includes(rule.status) || !notice.job?.duties.length) throw new Error(rule.reason);
+  const records = orbitLog(next).filter(item => item.kind === 'portfolio' && !item.demo).slice(0,6);
+  if (!records.length) throw new Error('승인한 활동 기록이 없어 지원서를 쓸 수 없어요. 한 일을 먼저 기록하고 승인해 주세요.');
+  if (!live) throw new Error('지원서 초안에는 Deep Agents 연결이 필요해요.');
+  next.projects ??= {};
+  const saved = next.projects[notice.id];
+  const request = clean(input.request,500);
+  const context = {profile:{goal:next.profile.goal,role:next.profile.role},experiences:records.map(({id,title,text}) => ({id,title,excerpt:text.slice(0,700)})),
+    ...(request && {request}),...(request && saved?.draft && {currentDraft:saved.draft.text})};
+  const {parts,...result} = await runModel('application',notice,context);
+  const text = clean(applicationText(notice,parts,records,rule),12000);
+  const run = log(next,{kind:'application',notice:notice.id,status:'created',source:notice.source,experienceIds:parts.uses.map(item => item.experienceId),calls:result.calls,delegation:result.delegation,mode:'deepagents',output:text,usage:result.usage});
+  next.projects[notice.id] = {ideas:[],draft:{id:randomUUID(),idea:{id:'application'},application:true,title:notice.organization + ' 지원서 초안',text,saved:false,demo:false,runId:run.id}};
 }
 
 async function persist(next) {
@@ -298,7 +319,7 @@ const wantsPreparing = (snapshot,notice) => {
   const card = snapshot.cards[notice.id];
   return !notice.job && card?.automatic && !card.historical && card.status === 'recommended' && sameProfile(card.profile,snapshot.profile) &&
     (!notice.officialSource || card.officialPolicy === officialPolicyVersion) && !snapshot.projects?.[notice.id] &&
-    !(snapshot.ahead || []).some(entry => entry.notice === notice.id) && currentCard(notice,card,snapshot.profile).status === 'recommended';
+    !(snapshot.ahead || []).some(entry => entry.notice === notice.id) && snapshot.feedback?.[notice.id]?.value !== 'no' && currentCard(notice,card,snapshot.profile).status === 'recommended';
 };
 let preparing = false;
 async function prepareNext() {
@@ -347,6 +368,7 @@ async function dismissAhead(id) {
   const entry = next.ahead?.find(item => item.id === id && item.status !== 'dismissed');
   if (!entry) throw new Error('이미 처리한 알림이에요.');
   entry.status = 'dismissed';
+  if (entry.kind === 'prepared') next.feedback = {...next.feedback,[entry.notice]:{value:'no',at:new Date().toISOString()}};
   const messages = next.conversations?.[id];
   // Once the user has answered in it, it is their conversation and stays.
   if (messages?.length === 1) delete next.conversations[id];
@@ -382,13 +404,45 @@ const postingsRead = new Map();
 let syncRequested = false;
 async function reviewOfficialNotice(received,page) {
   const source = sourceKey(received.source);
-  const notice = keepFullText(Object.values(state.inboxNotices || {}).find(item => sourceKey(item.source) === source),received);
+  const known = Object.values(state.inboxNotices || {}).find(item => sourceKey(item.source) === source);
+  const notice = withReading(keepFullText(known,received),state.readings?.[source]);
   const file = 'official-' + notice.officialSource + '-' + digest(sourceKey(notice.source)).slice(0,24);
   const {status,rushHours} = evaluate(notice,state.profile,today());
   const phase = status + (rushHours || '');
   const key = notice.job ? revisionKey(notice) : digest(JSON.stringify([revisionKey(notice),state.profile,phase,officialPolicyVersion]));
   await reviewFile(file,key,() => notice,'official',page);
   if (notice.job) postingsRead.set(notice.source,Date.now());
+}
+
+// Posters and PDFs are read only for notices still open and still undecided, a few at a time, because each one costs a model call.
+const filesPerRound = 4, filesPerDay = 16;
+const fileTries = new Map();
+async function readAttachments() {
+  const used = Object.values(state.readings || {}).filter(item => koreanDay(item.at) === today()).length;
+  const waiting = Object.values(state.inboxNotices || {}).filter(notice => {
+    if (notice.job || !notice.files?.length || !notice.eligibilityCheck || !sourceIds.has(notice.officialSource)) return false;
+    const rule = evaluate(notice,state.profile,today());
+    return rule.status === 'hold' && rule.reason === notice.eligibilityCheck && state.readings?.[sourceKey(notice.source)]?.key !== filesKey(notice.files) && (fileTries.get(notice.id) || 0) < 2;
+  });
+  const near = notice => notice.title.includes(state.profile.goal) || notice.officialTask ? 0 : 1;
+  waiting.sort((a,b) => near(a) - near(b) || (a.closes || '9').localeCompare(b.closes || '9'));
+  await Promise.all(waiting.slice(0,Math.max(0,Math.min(filesPerRound,filesPerDay - used))).map(async notice => {
+    fileTries.set(notice.id,(fileTries.get(notice.id) || 0) + 1);
+    let outcome;
+    try { outcome = await readFiles(notice.files); }
+    catch (error) { console.error('Notice file:',notice.officialSource,error.code || error.name); return; }
+    const {usage,from,...reading} = outcome;
+    const source = sourceKey(notice.source);
+    await enqueue(async () => {
+      const next = structuredClone(state);
+      next.readings = {...next.readings,[source]:{key:filesKey(notice.files),at:new Date().toISOString(),...reading,...(from && {from})}};
+      log(next,{kind:'attachment',trigger:'official',notice:notice.id,title:notice.title,status:reading.eligibility ? 'created' : 'hold',reason:reading.eligibility ? from.name + (from.page ? ' ' + from.page + '쪽' : '') + '에서 지원 자격을 읽었습니다.' : reading.reason,
+        source:notice.source,files:notice.files.map(file => file.url),output:reading.eligibility,calls:[],mode:'vision',usage});
+      await persist(next);
+    });
+    const current = state.inboxNotices[notice.id];
+    if (reading.eligibility && current) await enqueue(() => reviewOfficialNotice(current,state.runs.findLast(run => run.notice === notice.id && run.sourcePage)?.sourcePage));
+  }));
 }
 
 async function reviewSavedCandidates(profile) {
@@ -444,6 +498,7 @@ async function syncOfficial() {
     }));
     // Saved recommendations whose page did not come round: the rules or the time left may have changed since.
     await reviewSavedCandidates(state.profile).catch(error => console.error('Saved candidate review:',error.code || error.name));
+    await readAttachments().catch(error => console.error('Notice files:',error.code || error.name));
   } finally {
     collecting = false;
     if (syncRequested) {
@@ -468,7 +523,7 @@ async function mutate(path, input) {
   const next = structuredClone(state);
   const notice = catalog(next).find(item => item.id === input.id);
   const recorded = activities(next).find(item => item.id === input.id);
-  if (notice?.job) throw new Error('채용 공고는 공식 공고에서 바로 지원해 주세요. 아이디어와 지원서 초안은 아직 준비하지 못했어요.');
+  if (notice?.job && !['/api/application','/api/save-production','/api/feedback'].includes(path)) throw new Error('채용 공고는 아이디어 대신 지원서 초안을 준비할 수 있어요.');
   if (path === '/api/profile') {
     const hours = Number(input.hours);
     if (!availableGoals(next).includes(input.goal) || !['대학생','대학원생','교육생','직장인','기타'].includes(input.role) || !Number.isFinite(hours) || hours < 1 || hours > 168) throw new Error('프로필을 확인해 주세요.');
@@ -483,6 +538,24 @@ async function mutate(path, input) {
     if (input.prepareAhead !== undefined) next.prepareAhead = input.prepareAhead === true;
   } else if (path === '/api/review' && notice) {
     await reviewNotice(next, notice, input.historical === true, today());
+  } else if (path === '/api/application' && notice?.job) {
+    await makeApplication(next,notice,input);
+  } else if (path === '/api/feedback' && notice && ['no','clear'].includes(input.value)) {
+    next.feedback = {...next.feedback};
+    if (input.value === 'no') next.feedback[notice.id] = {value:'no',at:new Date().toISOString()};
+    else delete next.feedback[notice.id];
+    log(next,{kind:'feedback',notice:notice.id,status:input.value === 'no' ? 'rejected' : 'created',reason:input.value === 'no' ? '사용자가 추천에 관심 없다고 했습니다.' : '사용자가 관심 없음을 되돌렸습니다.'});
+  } else if (path === '/api/time') {
+    // Planned minutes come from what the app itself planned, so only the time spent is asked for.
+    const item = next.archive?.[input.id];
+    const rush = notice && currentCard(notice,next.cards[notice.id])?.rush;
+    const planned = item?.kind === 'production' ? Math.round(plannedHours(item.text) * 60) : rush?.minutes;
+    const minutes = Math.round(Number(input.minutes));
+    if (!planned) throw new Error('시간 계획이 있는 초안에만 기록할 수 있어요.');
+    if (!(minutes >= 5 && minutes <= 6000)) throw new Error('걸린 시간을 5분에서 100시간 사이로 적어 주세요.');
+    next.timings = {...next.timings,[input.id]:{planned,minutes,at:new Date().toISOString()}};
+    const pace = paceOf(next.timings);
+    log(next,{kind:'time',notice:item?.notice || notice?.id,title:item?.title || notice?.title,status:'created',reason:'계획 ' + planned + '분, 실제 ' + minutes + '분을 기록했습니다.',planned,minutes,pace});
   } else if (path === '/api/review-all') {
     const batchId = randomUUID();
     const date = today();
@@ -500,7 +573,7 @@ async function mutate(path, input) {
       const at = new Date().toISOString();
       Object.assign(saved.draft,{text:content,saved:true,savedAt:at});
       next.archive ??= {};
-      next.archive[saved.draft.id] = {id:saved.draft.id,notice:notice.id,title:saved.draft.title,kind:'production',text:content,demo:Boolean(saved.draft.demo),at,productionRunId:saved.draft.runId};
+      next.archive[saved.draft.id] = {id:saved.draft.id,notice:notice.id,title:saved.draft.title,kind:'production',text:content,demo:Boolean(saved.draft.demo),at,productionRunId:saved.draft.runId,...(saved.draft.application && {application:true})};
       log(next,{kind:'production-save',notice:notice.id,status:'saved',draftId:saved.draft.id,archiveId:saved.draft.id,parentRunId:saved.draft.runId});
     }
   } else if (path === '/api/draft' && (recorded || input.id === 'own')) {
@@ -568,6 +641,7 @@ function findOpportunities({goal,keyword,kind = 'activity',employment}) {
   for (const item of all) {
     const rule = evaluate(item,wanted,date);
     if (rule.status === 'closed') { closed++; continue; }
+    if (!word && state.feedback?.[item.id]?.value === 'no') continue;
     if (word && ![item.title,item.organization,item.summary,item.field,item.job?.region].join(' ').toLowerCase().includes(word)) continue;
     const card = state.cards[item.id];
     const checked = card && !card.historical && sameProfile(card.profile,wanted) && (!item.officialSource || card.officialPolicy === officialPolicyVersion) ? card : undefined;
@@ -593,12 +667,12 @@ function findOpportunities({goal,keyword,kind = 'activity',employment}) {
 }
 
 function chatTools(turn) {
-  const openNotice = id => {
+  const openNotice = (id,job = false) => {
     const notice = catalog(state).find(item => item.id === id);
     if (!notice) throw new Error('그 공고를 찾을 수 없습니다. find_opportunities 결과의 id를 쓰세요.');
     const rule = evaluate(notice,state.profile,today());
     if (rule.status === 'closed') throw new Error('접수가 끝난 공고입니다.');
-    if (notice.job) throw new Error('채용 공고의 지원서 초안은 아직 만들 수 없습니다. 공식 공고에서 직접 지원하도록 안내하세요.');
+    if (Boolean(notice.job) !== job) throw new Error(job ? '채용 공고가 아닙니다. suggest_ideas와 write_draft를 쓰세요.' : '채용 공고에는 write_application을 쓰세요.');
     return notice;
   };
   const change = (path,input) => enqueue(() => {
@@ -633,6 +707,14 @@ function chatTools(turn) {
       const draft = state.projects[noticeId].draft;
       turn.card({type:'draft',status:'pending',notice:noticeId,draftId:draft.id,title:draft.title,text:draft.text});
       return {title:draft.title,length:draft.text.length,excerpt:draft.text.slice(0,700),saved:false,note:'화면의 저장 버튼을 눌러야 Orbit Log에 저장됩니다.'};
+    },
+    async application({noticeId,request}) {
+      const notice = openNotice(noticeId,true);
+      await change('/api/application',{id:noticeId,request});
+      const {draft} = state.projects[noticeId];
+      turn.card({type:'draft',status:'pending',notice:noticeId,draftId:draft.id,title:draft.title,text:draft.text});
+      const {status,reason} = evaluate(notice,state.profile,today());
+      return {title:draft.title,excerpt:draft.text.slice(0,900),saved:false,...(status === 'hold' && {holdReason:reason}),note:'화면의 저장 버튼을 눌러야 저장됩니다. 제출은 사용자가 기관 양식에 옮겨 직접 합니다.'};
     },
     async profile(input) {
       const base = state.profileReady ? state.profile : {};
@@ -744,7 +826,7 @@ async function answer(text,write,signal) {
         profileReady:state.profileReady,...(state.profileReady && {profile:state.profile}),
         shownNotices:(cardsOf('notices').at(-1)?.items || []).map(({id,title,closes,status,reason,job},index) => ({number:index + 1,id,title,closes,status,reason,...(job && {job:true})})),
         ...(project && {shownIdeas:{noticeId:ideas.notice,notice:ideas.title,ideas:project.ideas.map(({title,pitch},index) => ({number:index + 1,title,pitch}))}}),
-        ...(current && {currentDraft:{noticeId:draft.notice,ideaNumber:project && ideas.notice === draft.notice ? project.ideas.findIndex(idea => idea.id === current.idea.id) + 1 || undefined : undefined,title:current.title,saved:current.saved,excerpt:current.text.slice(0,900)}}),
+        ...(current && {currentDraft:{noticeId:draft.notice,...(current.application && {application:true}),ideaNumber:project && ideas.notice === draft.notice ? project.ideas.findIndex(idea => idea.id === current.idea.id) + 1 || undefined : undefined,title:current.title,saved:current.saved,excerpt:current.text.slice(0,900)}}),
         approvedExperiences:realRecords(state).map(({id,title,text}) => ({id,title,excerpt:text.slice(0,430)})),
         savedDrafts:orbitLog(state).filter(item => item.kind === 'production' && !item.demo).length,
         ...(folio && {currentPortfolio:{style:folio.style,name:folio.name,contact:folio.contact,headline:folio.headline,intro:folio.intro,projects:folio.projects.map(({id,title,summary}) => ({experienceId:id,title,summary})),includePlans:folio.plans.length > 0}}),
@@ -789,10 +871,18 @@ async function decideCard({cardId,decision}) {
 const availableGoals = snapshot => [...new Set([...goals,...catalog(snapshot).flatMap(item=>item.skills)])];
 const postingCards = () => Object.fromEntries(catalog(state).filter(item => item.job).map(item =>
   [item.id,{...evaluate(item,state.profile,today()),goal:state.profile.goal,profile:state.profile,automatic:true}]));
+// Drafts go out with the record behind each sentence about the past, worked out from the text as it stands now.
+function traced() {
+  const archive = orbitLog(state);
+  const records = archive.filter(item => item.kind === 'portfolio' && !item.demo);
+  const withTrace = item => ({...item,trace:traceExperience(item.text,records)});
+  return {archive:archive.map(item => item.kind === 'production' ? {...withTrace(item),planned:Math.round(plannedHours(item.text) * 60)} : item),
+    projects:Object.fromEntries(Object.entries(state.projects || {}).map(([id,project]) => [id,project.draft ? {...project,draft:withTrace(project.draft)} : project]))};
+}
 const view = () => ({prepareAhead:state.prepareAhead !== false,ahead:(state.ahead || []).filter(entry => entry.status === 'new'),profile:state.profile,profileReady:state.profileReady,cards:Object.fromEntries(Object.entries(state.cards).filter(([id,card]) => !state.inboxNotices?.[id]?.officialSource || card.officialPolicy === officialPolicyVersion).map(([id,card]) => {
   const item = catalog(state).find(notice => notice.id === id);
   return [id,item ? currentCard(item,card) : card];
-}).concat(Object.entries(postingCards()))),runs:state.runs,drafts:state.drafts,projects:state.projects || {},archive:orbitLog(state),activities:Object.values(state.activities || {}),notices:catalog(state),goals:availableGoals(state),inboxDirectory:password ? '' : inboxDirectory,officialEnabled,officialSources:Object.values(officialState),activeWork,chat:state.chat || [],conversations:conversations(state),answering,nextOfficialAt:state.profileReady ? nextOfficialAt : null,live,date:today()});
+}).concat(Object.entries(postingCards()))),runs:state.runs,drafts:state.drafts,...traced(),pace:paceOf(state.timings),timings:state.timings || {},feedback:state.feedback || {},stats:recommendationStats(state,new Set(orbitLog(state).filter(item => item.kind === 'production' && !item.demo).map(item => item.notice)),Object.entries(postingCards()).filter(([,card]) => card.status === 'recommended').map(([id]) => id)),activities:Object.values(state.activities || {}),notices:catalog(state),goals:availableGoals(state),inboxDirectory:password ? '' : inboxDirectory,officialEnabled,officialSources:Object.values(officialState),activeWork,chat:state.chat || [],conversations:conversations(state),answering,nextOfficialAt:state.profileReady ? nextOfficialAt : null,live,date:today()});
 const json = (response,status,value) => {
   response.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
   response.end(JSON.stringify(value));

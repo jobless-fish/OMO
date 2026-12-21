@@ -71,12 +71,19 @@ export function parseNotice(value) {
     eligibilityCheck:read('eligibilityCheck',400,false),
     officialSource:read('officialSource',60,false), eligibility:read('eligibility',value.job ? 3000 : 900,false), officialTask:read('officialTask',900,false),
     activitySchedule:read('activitySchedule',300,false) ?? (value.officialSource ? null : undefined),
+    ...(value.files?.length && {files:readFileList(value.files)}),
+    ...(value.readFrom && {readFrom:{name:String(value.readFrom.name).slice(0,80),url:value.readFrom.url,...(value.readFrom.page && {page:value.readFrom.page})}}),
     ...(value.scheduleConflict === true && {scheduleConflict:true}),
     ...(value.status === 'closed' && {status:'closed'}),
     ...(value.job && {job:readJob(value.job)}),
   };
 }
 
+// Files are read only from the official site itself, so their addresses never come from a file the user was sent.
+function readFileList(files) {
+  if (!Array.isArray(files) || !files.length) return;
+  return files.slice(0,4).map(({url,name}) => { sourceKey(url); return {url,name:String(name || '첨부 공고문').trim().slice(0,80)}; });
+}
 export const revisionKey = notice => digest(JSON.stringify({...parseNotice(notice),source:sourceKey(notice.source)}));
 
 // What a reader of the notice would want to know has changed. A value that merely went missing is left to the review.
@@ -112,6 +119,8 @@ export async function scanInbox(directory, receive) {
       delete notice.officialTask;
       delete notice.activitySchedule;
       delete notice.job;
+      delete notice.files;
+      delete notice.readFrom;
       return notice;
     });
   }
