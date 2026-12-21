@@ -1,4 +1,4 @@
-import {inventsPast} from './agent.mjs';
+import {tellsPast} from './agent.mjs';
 import {recordSections} from './folio.mjs';
 
 const squash = text => text.replace(/[\s.,!?'"“”‘’·:;()\[\]\-*>#]+/g,'').toLowerCase();
@@ -16,7 +16,7 @@ export function traceExperience(text,records) {
     if (heading) { if (heading[1].length < 3) inside = /경험|이력|활동 기록/.test(heading[2]); continue; }
     const line = clean(raw);
     const key = squash(line);
-    if (!key || /^활용 계획\s*:/.test(line) || !(inside || inventsPast(line))) continue;
+    if (!key || /^활용 계획\s*:/.test(line) || !(inside || tellsPast(line))) continue;
     const exact = lines.find(item => item.key === key || item.labelled === key) || titles.find(item => item.key === key) ||
       // A shortened copy still counts when it is a real part of the record's own sentence.
       (key.length >= 8 ? lines.find(item => item.key.includes(key)) : undefined);

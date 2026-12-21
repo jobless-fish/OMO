@@ -185,6 +185,8 @@ const wishes = /경험을?\s*(?:쌓(?:고|을|으며|으면서|기)|축적하(?:
 // A past-tense ending is any syllable that closes with ㅆ, such as 했, 올렸 or 이끌었. 있 and 겠 are not past.
 const pastTense = text => [...text.matchAll(/([가-힣])(?:습니다|다(?=[.!?\s]|$))/g)].some(([,letter]) => !'있겠'.includes(letter) && (letter.charCodeAt(0) - 0xac00) % 28 === 20);
 const claimsDeed = text => { const rest = text.replace(wishes,''); return inventsPast(rest) || /경험/.test(rest) || pastTense(rest); };
+// "실무 경험을 쌓고 싶습니다" looks ahead, so it needs no record. Next to a finished deed the same words are a claim again.
+export const tellsPast = text => { const rest = text.replace(wishes,''); return inventsPast(rest) || (inventsPast(text) && pastTense(rest)); };
 // Takes the claims out instead of refusing the whole answer. The activity itself is already copied from its record,
 // so the use keeps only what it will be used for: "… 경험을 사업관리에 적용하겠습니다" becomes "사업관리에 적용하겠습니다".
 export function plainApplication({motive,uses,plan}) {
@@ -208,6 +210,19 @@ export function applicationProblem({motive,uses,plan},notice,context) {
   if (before && asksShorter(context.request) && motive.length + plan.length >= partOf('지원 동기').length + partOf('입사 후 하고 싶은 일').length) return '이전보다 짧아지지 않았습니다. 요청(' + context.request + ')대로 motive와 plan을 더 짧게 쓰세요.';
   const invented = inventedNumbers(written,[JSON.stringify(notice),...context.experiences.map(item => item.title + item.excerpt),context.request || '']);
   if (invented.length) return '공고나 기록에 없는 숫자가 있습니다: ' + invented.join(', ') + '. 빼고 다시 쓰세요.';
+}
+// When no single try was usable as a whole, the usable parts of all tries still make a draft. What is missing is left
+// for the user to write, and says so. Without a motive or a plan there is nothing worth keeping.
+export function salvagedApplication(tries,notice,context) {
+  const sample = {motive:'이 직무에서 일을 배우고 싶어 지원합니다.',plan:'맡은 일을 차근차근 익히고 싶습니다.',uses:[{experienceId:context.experiences[0].id,use:'이 활동의 역할을 맡은 일에 쓰겠습니다.'}]};
+  const fits = part => !applicationProblem({...sample,...part},notice,{...context,currentDraft:undefined});
+  const motive = tries.map(item => item.motive).find(text => fits({motive:text}));
+  const plan = tries.map(item => item.plan).find(text => fits({plan:text}));
+  if (!motive && !plan) return;
+  const uses = tries.map(item => item.uses.filter(use => fits({uses:[use]}))).find(list => list.length && fits({uses:list}));
+  const blank = '[직접 써 주세요] ';
+  return {motive:motive || blank + '이 기관과 직무에 지원하는 이유',plan:plan || blank + '입사 후 하고 싶은 일',
+    uses:uses || [{experienceId:context.experiences[0].id,use:blank + '이 활동의 역할을 직무의 어떤 일에 쓸지'}]};
 }
 
 // Adds up the hours in the draft's plan so it can be checked against the time the user has.
@@ -360,6 +375,7 @@ export async function useDeepAgent(kind, notice, context) {
         ? '공고 근거에서 사용자의 목표 역량을 직접 연습할 역할이 확인되고 프로필로 필수 지원 자격을 확인할 수 있을 때만 recommend를 true로 설정하세요. 자격을 확인할 정보가 부족하면 false로 판단하세요. 일정과 활동 부담을 살피고, true면 인용할 공고 근거와 첫 행동을 쓰고, false면 그 이유만 쓰세요. 역량 태그는 참고 자료입니다. 경험 기록은 관련 역할과 다음 행동을 판단할 때만 참고하며 지원 자격의 근거로 쓰지 마세요.'
         : '서버의 기본 판단을 반영해, 사용자 목표와 해당 공고의 연결 이유와 당장 할 일 하나를 간단히 작성하세요. 보류나 침묵은 해당 이유만 쓰세요.';
   let correction = '';
+  const applications = [];
   for (let attempt = 0; attempt < 3; attempt++) {
     calls.length = 0;
     const instruction = 'task를 subagent_type=' + role + '로 호출하고 아래 작업을 description에 그대로 전달하세요.\n\n';
@@ -389,6 +405,9 @@ export async function useDeepAgent(kind, notice, context) {
       const problem = applicationProblem(parts,notice,context);
       if (attempt === 2 && /^(?:고친 곳이|이전보다)/.test(problem || '')) throw new Error('요청대로 고친 문장을 만들지 못했어요. 어느 부분을 어떻게 바꿀지 조금 더 자세히 적어 주세요.');
       if (!problem) return {parts,calls:[...calls],delegation,usage};
+      applications.push(parts);
+      const kept = attempt === 2 && !context.currentDraft && salvagedApplication(applications,notice,context);
+      if (kept) return {parts:kept,calls:[...calls],delegation,usage};
       correction = '\n\n이전 시도를 쓸 수 없었습니다. ' + problem;
       continue;
     }

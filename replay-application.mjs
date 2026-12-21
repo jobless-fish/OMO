@@ -47,7 +47,7 @@ try {
   const {found:job} = await until('채용 추천',current => current.officialSources.every(item => ['ok','partial','error'].includes(item.status)) && fits(current));
   console.log('채용 추천 ·',job.organization,'·',job.title);
   state = await send('application',{id:job.id});
-  assert.ok(state.projects[job.id].draft.trace.length && state.projects[job.id].draft.trace.every(item => item.record.title === activity.title));
+  assert.ok(state.projects[job.id].draft.trace.length && state.projects[job.id].draft.trace.every(item => item.record?.title === activity.title));
   const first = state.projects[job.id].draft.text;
   state = await send('application',{id:job.id,request:'지원 동기와 입사 후 하고 싶은 일을 더 짧게 줄여줘'});
   const draft = state.projects[job.id].draft;

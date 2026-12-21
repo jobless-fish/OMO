@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {applicationProblem, applicationText, evaluate, experienceSection, generalPublic, planFor, plainApplication, withoutPastSentences} from './agent.mjs';
+import {applicationProblem, applicationText, evaluate, experienceSection, generalPublic, planFor, plainApplication, salvagedApplication, withoutPastSentences} from './agent.mjs';
 import {agreeOn, filesKey, sameText, withReading} from './attachments.mjs';
 import {officialSources, readOfficial} from './official.mjs';
 import {pacedHours, paceOf, recommendationStats, traceExperience} from './trace.mjs';
@@ -77,6 +77,9 @@ test('초안의 경험 문장마다 승인한 기록을 잇고 기록에 없는 
     ['교내 해커톤','r1','활동 이름'],['팀장으로 기획을 맡았습니다.','r1','맡은 역할'],['본선에 진출했습니다.','r1','확인한 결과'],
     ['대상을 받았습니다.',undefined,undefined],['이전 프로젝트에서 겪은 문제를 풉니다.',undefined,undefined]]);
   assert.deepEqual(traceExperience('## 방법\n상인을 만납니다.',[record]),[]);
+  // Wanting to gain experience is not a claim about the past, unless the sentence goes on to tell a deed.
+  assert.deepEqual(traceExperience('## 지원 동기\n공공 부문에서 실무 경험을 쌓고 성장하고자 지원합니다.\n현장 경험을 쌓고 싶어 지원했습니다.',[record]),[]);
+  assert.equal(traceExperience('## 지원 동기\n스타트업에서 경험을 쌓고 제품을 출시했습니다.\n현장에서 경험을 쌓았습니다.',[record]).length,2);
 });
 
 test('실제로 걸린 시간이 계획보다 길면 다음 계획의 시간을 줄인다', () => {
@@ -119,6 +122,10 @@ test('지원서 초안은 승인한 기록만 옮기고 모델이 쓴 과거와 
   assert.match(applicationProblem({...parts,plan:'연구사업을 효과적으로 관리하는 시스템을 만들고 싶다.'},notice,context),/끝내/);
   assert.match(applicationProblem({...parts,plan:'전산 업무 시간을 30퍼센트 줄이는 일을 하고 싶습니다.'},notice,context),/30/);
   assert.match(applicationProblem({...parts,uses:[{experienceId:'none',use:parts.uses[0].use}]},notice,context),/id/);
+  // Three incomplete tries still give a draft: the usable parts are kept and the gap is named.
+  const tries = [{motive:'',plan:parts.plan,uses:[]},{motive:'좋습니다.',plan:'',uses:parts.uses},{motive:'업무를 30퍼센트 줄이고 싶어 지원합니다.',plan:'',uses:[{experienceId:'none',use:parts.uses[0].use}]}];
+  assert.deepEqual(salvagedApplication(tries,notice,context),{motive:'[직접 써 주세요] 이 기관과 직무에 지원하는 이유',plan:parts.plan,uses:parts.uses});
+  assert.equal(salvagedApplication([{motive:'',plan:'',uses:parts.uses}],notice,context),undefined);
   const text = applicationText(notice,parts,[record],{status:'hold',reason:'나이 조건 확인'});
   assert.match(text,/지원할 수 있는지 먼저 확인: 나이 조건 확인/);
   assert.match(text,/블라인드/);
