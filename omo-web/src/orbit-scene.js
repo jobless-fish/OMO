@@ -5,12 +5,12 @@
  * the page (#intro[data-orbit], #agent-live, #recommendation-count,
  * #official-sources) and makes no requests of its own:
  *   - ORBIT, the core, floats in #orbit-visual and briefs on the whole system
- *   - Oppo, Obsio and Outo take the .orbit-face slots; their visors mirror the page
- *   - while #chat-log shows a .work-spot, its character goes there to work
+ *   - Oppo, Obsio and Outo take the .orbit-face slots and drift around it; their visors mirror the page
+ *   - the one that is working takes ORBIT's place in the middle
  */
 import { OrbitCore } from './orbit-core.js';
 import { Satellites } from './satellites.js';
-import { startWorkStage } from './work-stage.js';
+import { startFlight } from './orbit-flight.js';
 import css from './orbit-scene.css?inline';
 
 const $ = (selector) => document.querySelector(selector);
@@ -74,7 +74,7 @@ function addBriefing() {
 }
 
 function startCore() {
-  const core = new OrbitCore(host, { canvas: $('#orbit-canvas') });
+  const core = new OrbitCore($('.orbit-core'), { canvas: $('#orbit-canvas') });
   host.dataset.renderer = 'webgl';
   let orbit = intro.dataset.orbit;
   new MutationObserver(() => {
@@ -92,16 +92,18 @@ function startSatellites() {
   const trio = new Satellites(slots);
   $('.orbit-route').dataset.renderer = 'webgl';
 
-  const follow = () => trio.setActive(
-    Object.keys(steps).find((name) => steps[name].classList.contains('is-active')) ?? null);
+  // Work asked for in the conversation comes first, then whatever runs in the background.
+  const workerOf = () => {
+    const desk = [...document.querySelectorAll('#chat-log .work-stage')].at(-1)?.dataset.worker;
+    return [desk, intro.dataset.orbit].find((name) => steps[name]) ?? null;
+  };
+  const follow = startFlight({ trio, host, core: $('.orbit-core'), path: $('.orbit-path'), workerOf });
+  new MutationObserver(follow).observe(intro, { attributes: true, attributeFilter: ['data-orbit'] });
   for (const [name, step] of Object.entries(steps)) {
     step.addEventListener('pointerenter', () => trio.hop(name));
     step.addEventListener('focus', () => trio.hop(name));
     new MutationObserver(follow).observe(step, { attributes: true, attributeFilter: ['class'] });
   }
-  follow();
-  const log = $('#chat-log');
-  if (log) startWorkStage(trio, log);
 }
 
 if (intro && host) {

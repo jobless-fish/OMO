@@ -81,7 +81,7 @@ const fullTime = value => new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul'
 
 function drawDock() {
   for (const [name,step] of ['oppo','obsio','outo'].map(name => [name,$('.orbit-step.' + name)])) {
-    const active = $('#intro').dataset.orbit === name || Boolean($('#chat-log .work-spot[data-worker="' + name + '"]'));
+    const active = $('#intro').dataset.orbit === name || Boolean($('#chat-log .work-stage[data-worker="' + name + '"]'));
     step.classList.toggle('is-active',active);
     const label = active ? '작업 중' : '대기 중';
     if (step.querySelector('em').textContent !== label) step.querySelector('em').textContent = label;
@@ -228,7 +228,7 @@ function deskMarkup(part) {
 function stageMarkup(part) {
   const [tone,name] = personas[part.kind];
   const done = part.status === 'done';
-  return '<div class="work-stage ' + tone + (done ? ' done' : '') + '"><span class="work-spot" data-worker="' + tone + '"></span><div class="work-desk"><p><span class="persona">' + name + '</span>' +
+  return '<div class="work-stage ' + tone + (done ? ' done' : '') + '" data-worker="' + tone + '"><div class="work-desk"><p><span class="persona">' + name + '</span>' +
     escape(stepText[part.kind](part.title)) + '</p><div class="desk-screen" aria-hidden="true">' + deskMarkup(part) + '</div><small>' + escape(part.detail || (done ? '끝났어요' : ['find','jobs'].includes(part.kind) ? '찾는 중' : '작업 중 · 보통 10~30초 걸려요')) + '</small></div></div>';
 }
 function partMarkup(part) {

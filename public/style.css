@@ -280,12 +280,10 @@ body:has(.intro:not([data-view="home"],[data-view="welcome"])) .film i:nth-child
 #intro[data-view="home"] .orbit-visual{height:186px;margin-block:-8px}
 #intro[data-view="home"] #orbit-briefing{margin-top:0}
 .orbit-workspace{display:grid;grid-template-columns:138px minmax(0,1fr);align-items:start;gap:clamp(14px,2.4vw,34px);margin:6px auto 30px;max-width:1080px}
-.orbit-route{position:relative;z-index:4;display:grid;gap:2px}
 .orbit-step{position:relative;display:block;width:100%;padding:0 0 4px;border:0;background:none;box-shadow:none;text-align:center}
 .orbit-step:hover,.orbit-step:active{background:none;box-shadow:none;transform:none}
 .orbit-face{position:relative;display:grid;place-items:center;min-height:54px;border:0;background:none;font-weight:800;font-size:13px;color:var(--phase-ink)}
 .orbit-face::before{content:"";position:absolute;left:24%;right:24%;bottom:0;height:13px;border-radius:50%;background:radial-gradient(closest-side,rgba(var(--phase-rgb),.5),transparent);transition:opacity .3s}
-.is-away .orbit-face::before{border:1px dashed rgba(var(--phase-rgb),.65);background:none}
 .dock-name{display:flex;justify-content:center;align-items:baseline;gap:6px;margin-top:2px}
 .dock-name strong{font-size:14px}
 .dock-name small{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -333,8 +331,7 @@ body:has(.intro:not([data-view="home"],[data-view="welcome"])) .film i:nth-child
 #chat-log{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:18px;min-height:150px;max-height:max(330px,calc(100vh - 380px));overflow-y:auto;overscroll-behavior:contain;padding:14px 6px 18px 2px;scrollbar-width:thin;scrollbar-color:light-dark(#cfcfda,#4a4170) transparent}
 .chat-composer{display:flex;align-items:flex-end;gap:8px;padding:7px;border:1px solid light-dark(#d9d9e2,#40375f);border-radius:18px;background:light-dark(#fff,#181329);box-shadow:var(--depth)}
 .chat-composer:focus-within{border-color:light-dark(#8d74e6,#9d82ff);box-shadow:0 0 0 3px light-dark(#8d74e62e,#9d82ff40)}
-.work-stage{display:grid;grid-template-columns:128px minmax(0,1fr);align-items:end;gap:8px;animation:stage-in .35s ease-out}
-.work-spot{display:block;height:176px}
+.work-stage{animation:stage-in .35s ease-out}
 .work-desk{min-width:0;padding:11px 13px 10px;border:1px solid rgba(var(--phase-rgb),.5);border-radius:14px;background:light-dark(#fff,#181329);box-shadow:0 8px 26px rgba(var(--phase-rgb),.16)}
 .work-desk p{margin:0;font-size:13px;overflow-wrap:anywhere}
 .work-desk small{color:var(--muted);font-size:12px}
@@ -371,42 +368,30 @@ body:has(.intro:not([data-view="home"],[data-view="welcome"])) .film i:nth-child
 @media(max-width:930px){#handoff-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.intro{padding-inline:22px}.orbit-visual{height:241px}}
 @media(max-width:810px){body,body.menu-open{display:block}.sidebar{height:auto;padding:6px 10px;border:0;border-bottom:1px solid var(--line);gap:0}.sidebar-top{flex-direction:row-reverse;justify-content:flex-end;padding:0}#side-menu{display:none}.menu-open .sidebar{height:100dvh;overflow:hidden}.menu-open #side-menu{display:flex;padding-top:6px}.sidebar nav button,.side-row [data-open-chat],#side-library [data-open-item]{min-height:42px}main{padding-top:10px}.sidebar{background:light-dark(#ffffffe6,#110d20f2)}.film i:nth-child(1){top:-10px;right:-90px;width:300px;height:280px}.film i:nth-child(2){right:-210px;opacity:.6}.film i:nth-child(3){left:-210px;opacity:.6}}
 @media(max-width:690px){.studio-layout,.portfolio-layout,.library{grid-template-columns:1fr}}
-@media(max-width:690px){.orbit-workspace{grid-template-columns:minmax(0,1fr)}.orbit-route{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.work-stage{grid-template-columns:78px minmax(0,1fr)}.work-spot{height:132px}#chat-log{max-height:56vh}.desk-link{grid-template-columns:minmax(0,1fr) 26px minmax(0,1fr);gap:5px;padding-inline:7px}#intro[data-view="home"] .orbit-visual{height:140px}}
+@media(max-width:690px){.orbit-workspace{grid-template-columns:minmax(0,1fr)}#chat-log{max-height:56vh}.desk-link{grid-template-columns:minmax(0,1fr) 26px minmax(0,1fr);gap:5px;padding-inline:7px}#intro[data-view="home"] .orbit-visual{height:140px}}
 @media(max-width:535px){.intro[data-view="home"]{background:none}.setup-row{grid-template-columns:1fr}.setup-form,#setup-next{padding:18px}.intro{grid-template-columns:1fr;gap:4px;padding:20px;min-height:0}.orbit-visual{height:188px}.grid,#handoff-steps{grid-template-columns:1fr}.section-heading{align-items:flex-start;flex-direction:column}.activity-row{grid-template-columns:auto minmax(0,1fr)}.activity-row time{grid-column:2}}
 /* Sizes follow the window, from a phone to a large monitor. */
-#home{--o:clamp(66px,min(10.5vh,9vw),124px);--work:clamp(112px,min(16vh,18vw),204px);--say:clamp(16px,.42vw + 10.6px,21px)}
-/* The home fills the window: a slim ORBIT briefing, the conversation, and the three O's standing on the left of the message box. */
+#home,#intro[data-view="home"]{--say:clamp(16px,.42vw + 10.6px,21px)}
+/* The home fills the window: a slim ORBIT briefing, and the conversation. */
 main:has(#home:not([hidden])){display:flex;flex-direction:column;width:100%;max-width:none;height:100vh;min-height:600px;padding:10px clamp(14px,2vw,30px) 14px 14px}
 main:has(#home:not([hidden]))>*{flex:none}
 main>#home:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0}
 #home .orbit-workspace{flex:1;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);align-items:stretch;max-width:none;margin:0;padding-left:10px}
 .chat-dock{margin-top:8px;display:flex;align-items:flex-end;gap:clamp(10px,1.2vw,26px)}
 #home .chat-suggestions{flex:1;min-width:0}
-#home .orbit-route{flex:none;grid-template-columns:repeat(3,calc(var(--o) * .86));gap:0;margin:0 calc(var(--o) * .07) -4px calc(var(--o) * .07)}
-#home .orbit-route[data-renderer="webgl"] .orbit-face canvas{margin-inline:calc(var(--o) * -.07);width:var(--o)!important}
-#home .orbit-step{display:flex;flex-direction:column-reverse;padding:0}
-#home .dock-name{margin:0 0 -2px;line-height:1.3;white-space:nowrap}
-/* The name stays put; the place left empty says why. */
-#home .orbit-step .dock-name em{position:absolute;left:0;right:0;bottom:calc(var(--o) * .36);text-align:center;opacity:0}
-#home .orbit-step.is-away .dock-name em{opacity:1;transition:opacity .3s .25s}
-#home .is-away .orbit-face::before{bottom:6px}
-#home .orbit-route[data-renderer="webgl"] .orbit-face{height:var(--o)}
 #home .chat-panel{display:flex;flex-direction:column;min-height:0}
 #home .chat-panel>*{flex:none}
 #home #chat-log{flex:1;min-height:0;max-height:none}
 #home .chat-text{max-width:76ch;font-size:var(--say)}
 #home :is(.chat-message.user p,.chat-composer textarea,.chat-card h3){font-size:var(--say)}
 #home :is(.chat-card p,.chat-card pre,.chat-card summary,.chat-card button,.chat-step,.chat-suggestions button,.chat-composer button,.work-desk p){font-size:calc(var(--say) - 2.5px)}
-#home :is(.dock-name strong,.chat-name,.chat-step small,.chat-note,.work-desk small){font-size:calc(var(--say) - 3px)}
-#home .dock-name em{font-size:calc(var(--say) - 4.5px)}
+#home :is(.chat-name,.chat-step small,.chat-note,.work-desk small){font-size:calc(var(--say) - 3px)}
 #home #chat-title{font-size:calc(var(--say) + 3px)}
 #home .chat-cards{max-width:2000px}
 #home .chat-panel{max-width:2200px}
 #home :is(.chat-card a,.persona){font-size:calc(var(--say) - 3px)}
 #home .persona{font-size:calc(var(--say) - 5px)}
-#home .work-stage{grid-template-columns:calc(var(--work) * .9) minmax(0,1fr);gap:clamp(8px,.9vw,20px);max-width:1700px}
-#home .work-spot{position:relative;height:var(--work)}
-.work-spot::after{content:"";position:absolute;left:16%;right:16%;bottom:-2px;height:15px;border-radius:50%;background:radial-gradient(closest-side,rgba(var(--phase-rgb),.5),transparent)}
+#home .work-stage{max-width:1700px}
 #intro[data-view="home"] #orbit-briefing p:first-of-type{font-size:clamp(17px,.5vw + 10.5px,23px)}
 #intro[data-view="home"] #orbit-briefing p{font-size:clamp(14px,.35vw + 9.5px,18px)}
 #intro[data-view="home"]{padding:0 8px 0 10px}
@@ -414,14 +399,10 @@ main>#home:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0}
 @media(max-width:690px){
 main:has(#home:not([hidden])){height:calc(100dvh - 53px);min-height:560px;padding:6px 12px 10px}
 #home .orbit-workspace{padding-left:0}
-#home{--o:62px}
-#home .work-stage{grid-template-columns:84px minmax(0,1fr);gap:8px}
-#home .work-spot{height:94px}
 #home .chat-suggestions{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-12px;padding-right:12px}
 #home .chat-suggestions button{flex:none}
-#home .dock-name strong{font-size:12px}
-#intro[data-view="home"]{grid-template-columns:minmax(0,1fr) 118px;gap:4px;padding:0 0 0 4px}
-#intro[data-view="home"] .orbit-visual{order:0;width:118px;height:96px;margin:0}
+#intro[data-view="home"]{grid-template-columns:minmax(0,1fr) 164px;gap:4px;padding:0 0 0 4px}
+#intro[data-view="home"] .orbit-visual{order:0;width:164px;height:104px;margin:0}
 #intro[data-view="home"] #orbit-briefing p:first-of-type{font-size:15px}
 #intro[data-view="home"] #orbit-briefing p{font-size:13px}
 }
@@ -450,3 +431,21 @@ main:has(#home:not([hidden])){height:calc(100dvh - 53px);min-height:560px;paddin
 .prepare-choice input{flex:none;width:18px;height:18px;min-height:0;margin:3px 0 0}
 .prepare-choice span{display:grid;gap:2px}
 @media(max-width:690px){.ahead-row{padding:10px 12px}.ahead-row:nth-of-type(n+2){display:none}}
+/* The three O's drift around ORBIT, and whoever works takes the middle. Nothing here sets a layer for the nav itself, so each O can pass behind or in front of ORBIT. */
+.orbit-route{display:none}
+#intro[data-view="home"] .orbit-route{display:block;position:absolute;inset:0;pointer-events:none}
+#intro[data-view="home"] .orbit-step{position:absolute;left:50%;top:50%;width:var(--s,110px);height:var(--s,110px);padding:0;pointer-events:auto;will-change:transform;transition:opacity .5s}
+.orbit-step:focus-visible{outline-offset:-4px;border-radius:20px}
+.orbit-step.is-far{opacity:.82}
+.orbit-route .dock-name{position:absolute;left:50%;top:97%;margin:0;transform:translateX(-50%);white-space:nowrap;transition:opacity .4s}
+.orbit-route .dock-name strong{font-size:calc(var(--say) - 4px)}
+.orbit-route .dock-name em{display:none}
+.is-far .dock-name{opacity:0}
+.is-middle .dock-name{opacity:0}
+.orbit-path{position:absolute;left:50%;top:50%;z-index:1;border:1.5px solid light-dark(rgba(110,86,200,.24),rgba(190,170,255,.26));border-radius:50%;pointer-events:none}
+#intro:not([data-view="home"]) .orbit-path{display:none}
+.orbit-route:not([data-renderer]) .orbit-step{position:static!important;display:inline-block;height:auto!important;transform:none}
+.chat-dock:has(#chat-suggestions:empty){display:none}
+@media(max-width:690px){.orbit-route .dock-name{display:none}}
+/* While the window is being resized an O may still be on its way back from the wider orbit. */
+#intro[data-view="home"]{overflow-x:clip}

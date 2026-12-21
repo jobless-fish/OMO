@@ -141,8 +141,8 @@ class Satellite {
       if (t === 1) this.hopTime = null;
     }
     if (this.busy && !calm) {
-      // Eyes on the desk beside it, ring turning, a small nod in time with the work.
-      this.lookTarget.set(0.75 + Math.sin(this.time * 1.7) * 0.25, 0.35 + Math.sin(this.time * 2.9) * 0.25);
+      // Eyes on the conversation below, ring turning, a small nod in time with the work.
+      this.lookTarget.set(-0.2 + Math.sin(this.time * 1.7) * 0.3, 0.5 + Math.sin(this.time * 2.9) * 0.2);
       if (this.hopTime === null) {
         this.orbit.rotation.y = -this.time * 2.6;
         lift = Math.abs(Math.sin(this.time * 3.4)) * 0.035;

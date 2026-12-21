@@ -7,7 +7,7 @@
 
 1. 앱의 `public/orbit-scene.js`를 다른 이름으로 백업합니다.
 2. 이 폴더의 `orbit-scene.js`를 그 자리에 넣습니다.
-3. 브라우저에서 새로고침합니다. 서버 재시작이나 HTML 수정은 필요 없습니다.
+3. 브라우저에서 새로고침합니다. 서버 재시작은 필요 없습니다. HTML은 아래 표의 구조를 갖춰야 합니다.
 
 되돌리려면 백업한 파일을 다시 넣으면 됩니다.
 
@@ -15,11 +15,12 @@
 
 | 위치 | 쓰임 |
 | --- | --- |
-| `#orbit-visual`, `#orbit-canvas` | ORBIT이 그려지는 자리 |
+| `#orbit-visual` | 넷이 함께 움직이는 장면. 안에 `.orbit-path`(궤도 선), `.orbit-core`, `.orbit-route`가 있어야 함 |
+| `.orbit-core` 안의 `#orbit-canvas` | ORBIT이 그려지는 자리 |
 | `#intro[data-orbit]` (`idle`/`oppo`/`obsio`/`outo`) | 브리핑 문장, ORBIT 반응 |
 | `#agent-live`, `#recommendation-count`, `#official-sources` | 브리핑 내용 |
-| `.orbit-step.oppo/.obsio/.outo`의 `.orbit-face`, `is-active` | 세 위성의 대기석과 활성 표시 |
-| `#chat-log` 안의 `.work-spot[data-worker]` | 이 자리가 생기면 해당 위성이 가서 일하고, 사라지면 대기석으로 돌아옴 |
+| `.orbit-step.oppo/.obsio/.outo`의 `.orbit-face`, `is-active` | ORBIT 둘레를 도는 세 위성과 활성 표시 |
+| `#chat-log` 안의 `.work-stage[data-worker]` | 있는 동안 해당 위성이 가운데로 들어오고 ORBIT은 그 궤도 자리로 비켜남. 없으면 `#intro[data-orbit]`을 따름 |
 
 이 이름들을 바꾸면 해당 기능이 멈춥니다.
 

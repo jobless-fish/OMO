@@ -33,9 +33,14 @@
   <div class="intro-copy"><p class="orbit-wordmark">OMO</p><h1 id="title">One More Orbit</h1><p id="subtitle"></p><div id="hero-context"></div>
     <div id="agent-live" aria-live="polite"></div>
   </div>
-  <div class="orbit-visual" id="orbit-visual" aria-hidden="true">
-    <div class="orbit-fallback"><i></i><i></i><i></i><b></b></div>
-    <canvas id="orbit-canvas"></canvas>
+  <div class="orbit-visual" id="orbit-visual">
+    <i class="orbit-path" aria-hidden="true"></i>
+    <div class="orbit-core" aria-hidden="true"><div class="orbit-fallback"><i></i><i></i><i></i><b></b></div><canvas id="orbit-canvas"></canvas></div>
+    <nav class="orbit-route" aria-label="세 에이전트">
+      <button type="button" class="orbit-step oppo" data-jump="notices"><span class="orbit-face" aria-hidden="true">OMO ⚡</span><span class="dock-name"><strong>오포</strong><small>공고 찾기</small><em></em></span></button>
+      <button type="button" class="orbit-step obsio" data-jump="studio"><span class="orbit-face" aria-hidden="true">O_O 🔮</span><span class="dock-name"><strong>옵시오</strong><small>아이디어</small><em></em></span></button>
+      <button type="button" class="orbit-step outo" data-jump="outo"><span class="orbit-face" aria-hidden="true">^M^ 🛠</span><span class="dock-name"><strong>오토</strong><small>초안과 기록</small><em></em></span></button>
+    </nav>
   </div>
 </section>
 <p role="status" id="status"></p>
@@ -76,11 +81,6 @@
     <div id="ahead" aria-live="polite" hidden></div>
     <div id="chat-log" role="log" aria-label="ORBIT과 나눈 대화" tabindex="0"></div>
     <div class="chat-dock">
-  <nav class="orbit-route" aria-label="대기 중인 세 에이전트">
-    <button type="button" class="orbit-step oppo" data-jump="notices"><span class="orbit-face" aria-hidden="true">OMO ⚡</span><span class="dock-name"><strong>오포</strong><small>공고 찾기</small><em></em></span></button>
-    <button type="button" class="orbit-step obsio" data-jump="studio"><span class="orbit-face" aria-hidden="true">O_O 🔮</span><span class="dock-name"><strong>옵시오</strong><small>아이디어</small><em></em></span></button>
-    <button type="button" class="orbit-step outo" data-jump="outo"><span class="orbit-face" aria-hidden="true">^M^ 🛠</span><span class="dock-name"><strong>오토</strong><small>초안과 기록</small><em></em></span></button>
-  </nav>
     <div id="chat-suggestions" class="chat-suggestions" aria-label="이렇게 말해 보세요"></div>
     </div>
     <form id="chat-form" class="chat-composer">

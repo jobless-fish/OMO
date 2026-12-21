@@ -966,7 +966,7 @@ var Satellite = class {
 			if (t === 1) this.hopTime = null;
 		}
 		if (this.busy && !calm) {
-			this.lookTarget.set(.75 + Math.sin(this.time * 1.7) * .25, .35 + Math.sin(this.time * 2.9) * .25);
+			this.lookTarget.set(-.2 + Math.sin(this.time * 1.7) * .3, .5 + Math.sin(this.time * 2.9) * .2);
 			if (this.hopTime === null) {
 				this.orbit.rotation.y = -this.time * 2.6;
 				lift = Math.abs(Math.sin(this.time * 3.4)) * .035;
@@ -1214,67 +1214,84 @@ var Satellites = class {
 		ctx.drawImage(surface, 0, surface.height - h, w, h, 0, 0, w, h);
 	}
 };
-// src/work-stage.js
+// src/orbit-flight.js
 /**
-* Lets Oppo, Obsio and Outo leave their waiting place and work inside the conversation.
+* Oppo, Obsio and Outo drift around ORBIT. Whoever is given work takes the middle, and ORBIT
+* waits on the orbit in that character's place until the work is done.
 *
-* app.js draws an empty `.work-spot[data-worker="oppo"]` while a step is running. The matching
-* character hops over to it, works there, and hops back once the spot is gone. Only the canvas
-* moves; its slot stays in the dock, so the page never reflows because of it.
+* Only transforms change, so the page is never laid out again because of the movement.
 */
+var TURN = Math.PI * 2 / 48;
+var TILT = -.1;
+var SIZE = .48;
+var DROP = .1;
+var MIDDLE = 1.7;
+var ASIDE = .56;
 var clamp = (value, low, high) => Math.min(Math.max(value, low), high);
-var centre = (box) => [box.left + box.width / 2, box.bottom];
-function startWorkStage(trio, log) {
+function startFlight({ trio, host, core, path, workerOf }) {
 	const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
-	const actors = trio.cast.map(({ name, slot, canvas, satellite }) => ({
+	const names = trio.cast.map(({ name }) => name);
+	const cast = trio.cast.map(({ name, slot, satellite }) => ({
 		name,
-		slot,
-		canvas,
 		satellite,
-		x: 0,
-		y: 0,
-		vx: 0,
-		vy: 0,
-		size: 1,
-		walked: 0
+		element: slot.closest(".orbit-step")
 	}));
+	const orbit = {
+		name: "orbit",
+		element: core
+	};
+	const actors = [...cast, orbit];
+	let width = 0;
+	let height = 0;
+	let angle = Math.PI * .5;
+	let worker = null;
+	let resting = false;
+	let seen = false;
 	let frame;
 	let last;
-	/** The spot this character should be at, unless it has scrolled out of the conversation. */
-	function spotOf(name) {
-		const box = log.querySelector(`.work-spot[data-worker="${name}"]`)?.getBoundingClientRect();
-		if (!box?.height) return null;
-		const view = log.getBoundingClientRect();
-		const middle = box.top + box.height / 2;
-		return middle > view.top && middle < view.bottom ? box : null;
+	function measure() {
+		width = host.clientWidth;
+		height = host.clientHeight;
+		const size = Math.round(height * SIZE);
+		host.style.setProperty("--s", `${size}px`);
+		host.style.setProperty("--c", `${Math.round(height)}px`);
+		const [rx, ry] = radii();
+		Object.assign(path.style, {
+			width: `${rx * 2}px`,
+			height: `${ry * 2}px`,
+			transform: `translate(-50%, -50%) translateY(${height * DROP}px) rotate(${TILT}rad)`
+		});
 	}
-	function move(actor, dt, spot, home) {
-		const { canvas, satellite } = actor;
-		let [tx, ty, size] = [
-			0,
-			0,
-			1
-		];
-		if (spot && home.height) {
-			const [sx, sy] = centre(spot);
-			const [hx, hy] = centre(home);
-			[tx, ty, size] = [
-				sx - hx,
-				sy - hy,
-				spot.height / home.height
-			];
-		}
-		const away = Boolean(spot);
-		satellite.zoom = away || actor.size > 1.02 ? Math.max(size, actor.zoom ?? 1) : 1;
-		actor.zoom = satellite.zoom;
-		if (actor.away !== away) {
-			actor.away = away;
-			actor.slot.parentElement.classList.toggle("is-away", away);
-			satellite.hop();
-		}
-		if (calm.matches) Object.assign(actor, {
-			x: tx,
-			y: ty,
+	function radii() {
+		const size = height * SIZE;
+		return [Math.max(Math.min(width / 2 - size * .55, height * 1.45), 0), height * .26];
+	}
+	/** Where a seat on the orbit is now; `near` runs from 0 behind ORBIT to 1 in front. */
+	function seat(index) {
+		const [rx, ry] = radii();
+		const at = angle + index * Math.PI * 2 / names.length;
+		const [x, y] = [Math.cos(at) * rx, Math.sin(at) * ry];
+		const near = (Math.sin(at) + 1) / 2;
+		return {
+			x: x * Math.cos(TILT) - y * Math.sin(TILT),
+			y: x * Math.sin(TILT) + y * Math.cos(TILT) + height * DROP,
+			near
+		};
+	}
+	function step(actor, dt, now) {
+		const index = names.indexOf(actor.name);
+		const inMiddle = worker ? actor.name === worker : actor === orbit;
+		const place = inMiddle ? {
+			x: 0,
+			y: 0,
+			near: 1
+		} : seat(actor === orbit ? names.indexOf(worker) : index);
+		const depth = .74 + place.near * .26;
+		const size = inMiddle ? actor === orbit ? 1 : MIDDLE : actor === orbit ? ASIDE * depth : depth;
+		const bob = inMiddle || calm.matches ? 0 : Math.sin(now / 1100 + index * 2.1) * height * .018;
+		if (actor.x === void 0 || calm.matches) Object.assign(actor, {
+			x: place.x,
+			y: place.y,
 			vx: 0,
 			vy: 0,
 			size
@@ -1283,58 +1300,68 @@ function startWorkStage(trio, log) {
 			const steps = Math.ceil(dt / .016);
 			const h = dt / steps;
 			for (let i = 0; i < steps; i++) {
-				actor.vx += (49 * (tx - actor.x) - 14 * actor.vx) * h;
-				actor.vy += (49 * (ty - actor.y) - 14 * actor.vy) * h;
+				actor.vx += (25 * (place.x - actor.x) - 10 * actor.vx) * h;
+				actor.vy += (25 * (place.y - actor.y) - 10 * actor.vy) * h;
 				actor.x += actor.vx * h;
 				actor.y += actor.vy * h;
 			}
-			actor.size += (size - actor.size) * Math.min(dt * 7, 1);
+			actor.size += (size - actor.size) * Math.min(dt * 5, 1);
 		}
-		const speed = Math.hypot(actor.vx, actor.vy);
-		const left = Math.hypot(tx - actor.x, ty - actor.y);
-		const settled = left < 1 && speed < 8;
-		actor.walked += speed * dt;
-		const hop = settled ? 0 : Math.abs(Math.sin(actor.walked / 42)) * clamp(speed / 500, 0, 1) * 24;
-		satellite.lean = settled ? 0 : -clamp(actor.vx / 900, -1, 1) * .22;
-		satellite.busy = away && left < 14;
-		if (settled && !away) {
-			Object.assign(actor, {
-				x: 0,
-				y: 0,
-				vx: 0,
-				vy: 0,
-				size: 1
-			});
-			canvas.style.transform = "";
-			return false;
+		const { satellite, element } = actor;
+		if (satellite) {
+			satellite.lean = calm.matches ? 0 : -clamp(actor.vx / 900, -1, 1) * .22;
+			satellite.busy = inMiddle;
+			satellite.zoom = inMiddle || actor.size > 1.03 ? MIDDLE : 1;
 		}
-		canvas.style.transform = `translate(${actor.x.toFixed(1)}px, ${(actor.y - hop).toFixed(1)}px) scale(${actor.size.toFixed(3)})`;
-		return true;
+		const layer = inMiddle ? 5 : place.near > .5 ? 7 : 2;
+		if (actor.layer !== layer) element.style.zIndex = actor.layer = layer;
+		const far = !inMiddle && place.near < .3;
+		if (actor.far !== far) element.classList.toggle("is-far", actor.far = far);
+		element.style.transform = `translate(-50%, -50%) translate(${actor.x.toFixed(2)}px, ${(actor.y + bob).toFixed(2)}px) scale(${actor.size.toFixed(4)})`;
 	}
 	function tick(now) {
-		const dt = last === void 0 ? .016 : Math.min((now - last) / 1e3, .5);
+		frame = requestAnimationFrame(tick);
+		const dt = last === void 0 ? .016 : Math.min((now - last) / 1e3, .25);
 		last = now;
-		const places = actors.map(({ name, slot }) => [spotOf(name), slot.getBoundingClientRect()]);
-		frame = actors.map((actor, i) => move(actor, dt, ...places[i])).some(Boolean) ? requestAnimationFrame(tick) : void 0;
+		if (!resting && !calm.matches) angle += dt * TURN;
+		for (const actor of actors) step(actor, dt, now);
 	}
 	function wake() {
-		if (frame !== void 0) return;
-		last = void 0;
-		frame = requestAnimationFrame(tick);
+		if (seen && frame === void 0) {
+			last = void 0;
+			frame = requestAnimationFrame(tick);
+		} else if (!seen && frame !== void 0) {
+			cancelAnimationFrame(frame);
+			frame = void 0;
+		}
 	}
-	for (const { canvas } of actors) canvas.style.transformOrigin = "50% 100%";
-	new MutationObserver(() => {
-		if (log.querySelector(".work-spot")) wake();
-	}).observe(log, {
-		childList: true,
-		subtree: true
-	});
-	log.addEventListener("scroll", () => {
-		if (log.querySelector(".work-spot")) wake();
-	}, { passive: true });
+	function assign() {
+		const next = workerOf();
+		if (next === worker) return;
+		worker = next;
+		trio.setActive(worker);
+		host.dataset.worker = worker ?? "";
+		for (const { name, element } of cast) element.classList.toggle("is-middle", name === worker);
+	}
+	for (const { element } of cast) {
+		for (const type of ["pointerenter", "focus"]) element.addEventListener(type, () => {
+			resting = true;
+		});
+		for (const type of ["pointerleave", "blur"]) element.addEventListener(type, () => {
+			resting = false;
+		});
+	}
+	measure();
+	assign();
+	new ResizeObserver(measure).observe(host);
+	new IntersectionObserver(([entry]) => {
+		seen = entry.isIntersecting;
+		wake();
+	}).observe(host);
+	return assign;
 }
 // src/orbit-scene.css?inline
-var orbit_scene_default = "/* ORBIT, at the top of the home screen */\r\n.intro .orbit-visual { display: none; }\r\n.intro[data-view=\"home\"] .orbit-visual {\r\n  display: block; position: relative; flex: 0 0 clamp(250px, 32vw, 400px); height: 236px;\r\n  margin: 0 -14px 0 0; pointer-events: auto;\r\n}\r\n.intro .orbit-visual #orbit-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }\r\n.intro .orbit-visual[data-renderer=\"webgl\"] .orbit-fallback { display: none; }\r\n/* The drawn rings and dots would cross the real ring and the text. */\r\n.intro[data-view=\"home\"]::before, .intro[data-view=\"home\"]::after,\r\n.intro[data-view=\"home\"] #agent-live::after { content: none; }\r\n\r\n#orbit-briefing { margin-top: 20px; max-width: 34em; word-break: keep-all; overflow-wrap: anywhere; }\r\n#orbit-briefing span { font-size: 12px; font-weight: 700; color: var(--accent, #5a3fc0); }\r\n#orbit-briefing p { margin: 4px 0 0; font-size: 14px; color: var(--muted, #62626e); }\r\n#orbit-briefing p:first-of-type { font-size: 17px; font-weight: 700; line-height: 1.5; color: var(--text, #17171c); }\r\n.intro:not([data-view=\"home\"]) #orbit-briefing { display: none; }\r\n/* The briefing says the same thing; keep the status for screen readers. */\r\n.intro[data-view=\"home\"] #orbit-briefing:not([hidden]) ~ #agent-live {\r\n  position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden;\r\n  clip-path: inset(50%);\r\n}\r\n\r\n/* Oppo, Obsio and Outo wait in the dock; the canvas leaves it to work in the conversation. */\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-face {\r\n  display: block; width: 100%; height: 128px; min-height: 0; padding: 0;\r\n  border: 0; border-radius: 0; background: none;\r\n}\r\n.orbit-route[data-renderer=\"webgl\"] .orbit-face canvas { position: relative; z-index: 1; will-change: transform; }\r\n.orbit-route .is-away .orbit-face canvas { pointer-events: none; }\r\n@media (max-width: 690px) {\r\n  .orbit-route[data-renderer=\"webgl\"] .orbit-face { height: 116px; }\r\n}\r\n\r\n@media (max-width: 535px) {\r\n  .intro[data-view=\"home\"] .orbit-visual {\r\n    order: -1; flex: 0 0 240px; width: 100%; height: 240px; margin: -8px 0 -10px;\r\n  }\r\n}\r\n";
+var orbit_scene_default = "/* ORBIT, at the top of the home screen */\n.intro .orbit-visual { display: none; }\n.intro[data-view=\"home\"] .orbit-visual {\n  display: block; position: relative; flex: 0 0 clamp(250px, 32vw, 400px); height: 236px;\n  margin: 0 -14px 0 0; pointer-events: auto;\n}\n.intro .orbit-visual #orbit-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }\n.orbit-core { position: absolute; left: 50%; top: 50%; width: var(--c, 100%); height: 100%; transform: translate(-50%, -50%); will-change: transform; }\n.intro .orbit-visual[data-renderer=\"webgl\"] .orbit-fallback { display: none; }\n/* The drawn rings and dots would cross the real ring and the text. */\n.intro[data-view=\"home\"]::before, .intro[data-view=\"home\"]::after,\n.intro[data-view=\"home\"] #agent-live::after { content: none; }\n\n#orbit-briefing { margin-top: 20px; max-width: 34em; word-break: keep-all; overflow-wrap: anywhere; }\n#orbit-briefing span { font-size: 12px; font-weight: 700; color: var(--accent, #5a3fc0); }\n#orbit-briefing p { margin: 4px 0 0; font-size: 14px; color: var(--muted, #62626e); }\n#orbit-briefing p:first-of-type { font-size: 17px; font-weight: 700; line-height: 1.5; color: var(--text, #17171c); }\n.intro:not([data-view=\"home\"]) #orbit-briefing { display: none; }\n/* The briefing says the same thing; keep the status for screen readers. */\n.intro[data-view=\"home\"] #orbit-briefing:not([hidden]) ~ #agent-live {\n  position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden;\n  clip-path: inset(50%);\n}\n\n/* Oppo, Obsio and Outo drift around ORBIT; orbit-flight.js moves them. */\n.orbit-route[data-renderer=\"webgl\"] .orbit-face {\n  display: block; width: 100%; height: 100%; min-height: 0; padding: 0;\n  border: 0; border-radius: 0; background: none;\n}\n.orbit-route[data-renderer=\"webgl\"] .orbit-face::before { content: none; }\n\n@media (max-width: 535px) {\n  .intro[data-view=\"home\"] .orbit-visual {\n    order: -1; flex: 0 0 240px; width: 100%; height: 240px; margin: -8px 0 -10px;\n  }\n}\n";
 // src/orbit-scene.js
 /**
 * One More Orbit - characters for the home screen. Built from omo-web/src.
@@ -1343,8 +1370,8 @@ var orbit_scene_default = "/* ORBIT, at the top of the home screen */\r\n.intro 
 * the page (#intro[data-orbit], #agent-live, #recommendation-count,
 * #official-sources) and makes no requests of its own:
 *   - ORBIT, the core, floats in #orbit-visual and briefs on the whole system
-*   - Oppo, Obsio and Outo take the .orbit-face slots; their visors mirror the page
-*   - while #chat-log shows a .work-spot, its character goes there to work
+*   - Oppo, Obsio and Outo take the .orbit-face slots and drift around it; their visors mirror the page
+*   - the one that is working takes ORBIT's place in the middle
 */
 var $ = (selector) => document.querySelector(selector);
 var intro = $("#intro");
@@ -1414,7 +1441,7 @@ function addBriefing() {
 	refresh();
 }
 function startCore() {
-	const core = new OrbitCore(host, { canvas: $("#orbit-canvas") });
+	const core = new OrbitCore($(".orbit-core"), { canvas: $("#orbit-canvas") });
 	host.dataset.renderer = "webgl";
 	let orbit = intro.dataset.orbit;
 	new MutationObserver(() => {
@@ -1434,7 +1461,20 @@ function startSatellites() {
 	].map((name) => [name, $(`.orbit-route .orbit-step.${name}`)]).filter(([, step]) => step));
 	const trio = new Satellites(Object.fromEntries(Object.entries(steps).map(([name, step]) => [name, step.querySelector(".orbit-face")])));
 	$(".orbit-route").dataset.renderer = "webgl";
-	const follow = () => trio.setActive(Object.keys(steps).find((name) => steps[name].classList.contains("is-active")) ?? null);
+	const workerOf = () => {
+		return [[...document.querySelectorAll("#chat-log .work-stage")].at(-1)?.dataset.worker, intro.dataset.orbit].find((name) => steps[name]) ?? null;
+	};
+	const follow = startFlight({
+		trio,
+		host,
+		core: $(".orbit-core"),
+		path: $(".orbit-path"),
+		workerOf
+	});
+	new MutationObserver(follow).observe(intro, {
+		attributes: true,
+		attributeFilter: ["data-orbit"]
+	});
 	for (const [name, step] of Object.entries(steps)) {
 		step.addEventListener("pointerenter", () => trio.hop(name));
 		step.addEventListener("focus", () => trio.hop(name));
@@ -1443,9 +1483,6 @@ function startSatellites() {
 			attributeFilter: ["class"]
 		});
 	}
-	follow();
-	const log = $("#chat-log");
-	if (log) startWorkStage(trio, log);
 }
 if (intro && host) {
 	const style = document.createElement("style");
