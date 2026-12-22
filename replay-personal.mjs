@@ -1,4 +1,5 @@
 // 사용자 본인의 프로필과 활동 기록으로 활동 승인 → 추천 → 먼저 준비한 초안 → 대화로 수정 → 저장을 실제 사이트와 모델로 실행합니다.
+// 공고가 마감된 뒤에는 submissions/personal-case/notice.json에 저장한 공고와 그때의 시각으로 재현합니다. --saved를 붙이면 마감 전에도 그렇게 합니다.
 // 입력은 submissions/personal-case/input.json에서 읽습니다. 앱의 개인 데이터 폴더는 건드리지 않습니다.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -7,6 +8,7 @@ import {cp, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 
 if (!process.env.OPENAI_API_KEY?.trim()) {
   console.error('OPENAI_API_KEY가 로컬 환경에 설정되어야 실제 모델로 실행할 수 있습니다.');
@@ -14,6 +16,8 @@ if (!process.env.OPENAI_API_KEY?.trim()) {
 }
 const output = resolve('submissions','personal-case');
 const {profile,activity,source,request = '초안을 더 짧게 줄여줘. 첫 주에 할 일은 남겨 줘'} = JSON.parse(await readFile(join(output,'input.json'),'utf8'));
+const saved = JSON.parse(await readFile(join(output,'notice.json'),'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; return 'null'; }));
+const usesSaved = saved?.notice.source === source && (process.argv.includes('--saved') || Date.now() >= Date.parse(saved.notice.closes + 'T' + (saved.notice.closesTime || '23:59') + ':00+09:00'));
 const listener = createServer().listen(0,'127.0.0.1');
 await once(listener,'listening');
 const port = listener.address().port;
@@ -21,8 +25,13 @@ await new Promise(done => listener.close(done));
 
 const directory = await mkdtemp(join(tmpdir(),'omo-personal-'));
 const origin = 'http://127.0.0.1:' + port;
-const server = spawn(process.execPath,['server.mjs'],{
-  env:{...process.env,PORT:String(port),EXPERIENCE_DATA_DIR:directory,EXPERIENCE_OFFICIAL_SYNC:'1'},
+if (usesSaved) {
+  console.log('저장한 공고로 재현 · ' + saved.at + ' 기준 · 공식 사이트에는 접속하지 않습니다.');
+  await writeFile(join(directory,'state.json'),JSON.stringify({profile:{goal:'기획',role:'기타',hours:4},profileReady:false,cards:{},drafts:{},
+    inboxNotices:{[saved.notice.id]:saved.notice},runs:[{id:'saved-notice',kind:'saved-notice',trigger:'official',sourcePage:1,notice:saved.notice.id,at:saved.at}]}));
+}
+const server = spawn(process.execPath,[...(usesSaved ? ['--import',pathToFileURL(resolve('replay-clock.mjs')).href] : []),'server.mjs'],{
+  env:{...process.env,...(usesSaved && {REPLAY_AT:saved.at}),PORT:String(port),EXPERIENCE_DATA_DIR:directory,EXPERIENCE_OFFICIAL_SYNC:'1'},
   stdio:['ignore','pipe','inherit'],
 });
 const exited = once(server,'exit');
@@ -64,8 +73,8 @@ try {
   console.log('대화로 수정 ·',request,'·',state.chat.at(-1).parts.map(part => part.text || part.type).join(' | '));
   state = await send('chat-decision',{cardId:card.id,decision:'approve'});
 
-  const records = state.runs.filter(run => run.source === source || run.kind === 'chat' || [id,own].includes(run.notice));
-  await writeFile(join(output,'records.json'),JSON.stringify({records},null,2) + '\n');
+  const records = state.runs.filter(run => run.kind !== 'saved-notice' && (run.source === source || run.kind === 'chat' || [id,own].includes(run.notice)));
+  await writeFile(join(output,'records.json'),JSON.stringify({...(usesSaved && {replay:{savedNotice:true,clock:saved.at,ranAt:new Date().toISOString()}}),records},null,2) + '\n');
   await writeFile(join(output,'activity.md'),await (await fetch(origin + '/export/' + own)).text());
   await writeFile(join(output,'production-draft.md'),await (await fetch(origin + '/production-export/' + id)).text());
   if (process.env.CASE_STATE) await cp(join(directory,'state.json'),process.env.CASE_STATE);

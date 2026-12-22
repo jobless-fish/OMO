@@ -4,6 +4,7 @@ const profile = $('#profile');
 const activity = $('#activity');
 const labels = {recommended:'추천',hold:'보류',closed:'종료',silent:'알림 생략',prepared:'먼저 준비',changed:'공고 변경',approved:'승인',rejected:'거절',pending:'승인 대기',created:'작성',saved:'저장'};
 let state;
+const sharedNote = ' 여러 사람이 함께 쓰는 체험 앱이라 다른 분도 내용을 볼 수 있어요. 이름이나 연락처는 적지 마세요.';
 let busy = false;
 let chatting = null;
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
@@ -18,7 +19,7 @@ function show(tab) {
     button.setAttribute('aria-current',button.dataset.tab === (tab === 'welcome' ? 'profile' : tab) ? 'page' : 'false');
   }
   $('#title').textContent = {welcome:'반가워요, ORBIT이에요',profile:'내 정보',home:'One More Orbit',notices:'OppO · 기회 탐색',studio:'ObsiO · 아이디어 추천',outo:'OutO · 제작 도우미',portfolio:'자료실',runs:'에이전트 실행 기록'}[tab];
-  $('#subtitle').textContent = {welcome:'몇 가지만 알려주시면 나에게 맞는 공고와 아이디어를 준비할게요. 언제든 고칠 수 있어요.',profile:'바꾼 내용은 다음 추천과 아이디어부터 반영돼요.',home:'OMO가 내 목표에 맞는 공고를 찾고, 아이디어를 제출용 초안으로 발전시키는 데 도움을 줘요.',notices:'공고를 분야와 접수 상태별로 찾아보세요.',studio:'공고를 고르고 아이디어를 받아보세요. 마음에 드는 제안은 오토에게 넘길 수 있어요.',outo:'선택한 아이디어의 초안을 수정하고 Orbit Log에 저장합니다.',portfolio:'저장한 초안과 활동 기록, 포트폴리오가 모이는 곳이에요.',runs:'공고 원문, 판단 이유, 도구 호출과 승인 결과를 확인합니다.'}[tab];
+  $('#subtitle').textContent = {welcome:'몇 가지만 알려주시면 나에게 맞는 공고와 아이디어를 준비할게요. 언제든 고칠 수 있어요.',profile:'바꾼 내용은 다음 추천과 아이디어부터 반영돼요.',home:'OMO가 내 목표에 맞는 공고를 찾고, 아이디어를 제출용 초안으로 발전시키는 데 도움을 줘요.',notices:'공고를 분야와 접수 상태별로 찾아보세요.',studio:'공고를 고르고 아이디어를 받아보세요. 마음에 드는 제안은 오토에게 넘길 수 있어요.',outo:'선택한 아이디어의 초안을 수정하고 Orbit Log에 저장합니다.',portfolio:'저장한 초안과 활동 기록, 포트폴리오가 모이는 곳이에요.',runs:'공고 원문, 판단 이유, 도구 호출과 승인 결과를 확인합니다.'}[tab] + (tab === 'welcome' && state?.shared ? sharedNote : '');
 }
 const needsProfile = () => state.profileReady === false;
 // 공고 찾기, 아이디어 내기, 초안 만들기 화면에서 담당 O가 지금 상황을 한마디로 알려 줍니다.
@@ -951,6 +952,7 @@ try {
   refreshChoices();
   drawInbox();
   $('#chat-model-note').textContent = state.live ? ' 대화 내용은 답을 만들기 위해 OpenAI로 전달돼요.' : ' 지금은 로컬 데모라 공고 찾기만 답해요.';
+  if (state.shared) $('.chat-note').append(sharedNote);
   if (needsProfile()) openProfile(); else show('home');
   drawChat();
   chatLog.scrollTop = chatLog.scrollHeight;

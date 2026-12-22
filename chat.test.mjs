@@ -250,7 +250,19 @@ test('비밀번호를 정하면 모든 주소를 막고, 하루 한도를 넘은
   assert.equal((await post('chat-reset',{},login('열려라 참깨'))).status,200);
   const state = await (await post('chat-reset',{},login('열려라 참깨'))).json();
   assert.equal(state.inboxDirectory,'');
+  assert.equal(state.shared,true);
+  // The host checks that the app is up without the password, and learns nothing else.
+  assert.equal(await (await page('/healthz')).text(),'ok');
   assert.equal((await post('chat-reset',{},login('열려라 참깨'))).status,429);
+}));
+
+test('비밀번호 없이 바깥에 열어도 폴더 위치를 감추고 하루 한도를 둔다',() => withServer({saved:ready,env:{HOST:'0.0.0.0',EXPERIENCE_PASSWORD:'',EXPERIENCE_DAILY_LIMIT:''}},async ({post,page}) => {
+  assert.equal((await page('/')).status,200);
+  const state = await (await post('chat-reset',{})).json();
+  assert.equal(state.shared,true);
+  assert.equal(state.inboxDirectory,'');
+  for (let sent = 1; sent < 150; sent++) assert.equal((await post('chat-reset',{})).status,200);
+  assert.equal((await post('chat-reset',{})).status,429);
 }));
 
 test('마감이 임박한 공모는 AI 작업 순서를 확인하기 전에는 추천하거나 준비하지 않는다',() => withServer({saved:ready},async ({state,drop}) => {

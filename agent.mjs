@@ -229,11 +229,32 @@ export function salvagedApplication(tries,notice,context) {
 export const withinSteps = run => run().catch(error => { if (error?.lc_error_code !== 'GRAPH_RECURSION_LIMIT' && error?.name !== 'GraphRecursionError') throw error; });
 
 // Adds up the hours in the draft's plan so it can be checked against the time the user has.
+// Models write the tasks as list items or as smaller headings, so the plan ends only where a new part of the draft begins.
+const headingLevel = line => line.match(/^(#{1,6})\s/)?.[1].length;
+const lineHours = line => Number(line.match(/(\d+(?:\.\d+)?)\s*시간/)?.[1] || 0) + Number(line.match(/(\d+)\s*분(?!석|야|류|배|과|리)/)?.[1] || 0) / 60;
+function planLines(text) {
+  const lines = text.split('\n');
+  const start = lines.findIndex(line => /^#+\s*(?:첫 주에|마감 전까지) 할 일/.test(line));
+  if (start < 0) return {before:lines,plan:[],after:[]};
+  const level = headingLevel(lines[start]);
+  let end = start + 1;
+  while (end < lines.length && !(headingLevel(lines[end]) <= level && (!lineHours(lines[end]) || /확인/.test(lines[end])))) end++;
+  return {before:lines.slice(0,start),plan:lines.slice(start + 1,end),after:lines.slice(end)};
+}
 export const plannedHours = text => {
-  const plan = text.split(/^#+\s*(?:첫 주에|마감 전까지) 할 일.*$/m)[1]?.split(/^#+\s/m)[0] || '';
   // A running total in brackets, such as [총 3시간], is not another task.
-  return plan.replace(/[[(][^\])\n]*(?:총|합계|누적)[^\])\n]*[\])]/g,'').split('\n').filter(line => !/총|합계/.test(line))
-    .reduce((sum,line) => sum + Number(line.match(/(\d+(?:\.\d+)?)\s*시간/)?.[1] || 0) + Number(line.match(/(\d+)\s*분(?!석|야|류|배|과|리)/)?.[1] || 0) / 60,0);
+  const lines = planLines(text).plan.map(line => line.replace(/[[(][^\])]*(?:총|합계|누적)[^\])]*[\])]/g,'')).filter(line => !/총|합계/.test(line));
+  // Hours on a heading are the sum of the tasks below it, unless those carry none.
+  const parts = [{own:0,tasks:0}];
+  for (const line of lines) headingLevel(line) ? parts.push({own:lineHours(line),tasks:0}) : parts.at(-1).tasks += lineHours(line);
+  return parts.reduce((sum,{own,tasks}) => sum + (tasks || own),0);
+};
+// Time spent can only be compared with a plan that has hours, so a draft gets them unless the user asked to change the plan.
+export const lacksHours = (text,{currentDraft,request}) => !plannedHours(text) &&
+  !(currentDraft && (!plannedHours(currentDraft) || /할\s*일|계획|일정|시간/.test(request || '')));
+export const withPlan = (text,{plan,idea}) => {
+  const {before,after} = planLines(text);
+  return [before.join('\n').trimEnd(),'## ' + plan.heading + '\n- ' + plan.hours + '시간: ' + (idea?.deliverable || idea?.title || '결과물') + ' 첫 버전 만들기',after.join('\n').trim()].filter(Boolean).join('\n\n');
 };
 // A revision that comes back unchanged, or no shorter when asked to shorten, did not do what the user asked.
 const asksShorter = request => /짧|줄여|줄이|간결|간단|요약/.test(request);
@@ -243,7 +264,7 @@ export const ignoresRequest = (text,{currentDraft,request}) => text.trim() === c
 export const usableReason = (why,goal) => why.length >= 10 && why.length <= 110 && !why.includes('\n') && why.includes(goal) && !inventsPast(why) &&
   !/20\d{2}|\d{1,2}\s*월|마감|자격|대상자|수상|상금|합격|유리|보장|가산/.test(why);
 // What the draft wants to make, without its old schedule: a rushed plan built on that schedule would only prepare.
-export const draftCore = text => text.split(/^(?=#{1,6}\s)/m).filter(part => !/^#+\s*(?:첫 주에 할 일|마감 전까지 할 일|확인할 사항)/.test(part)).join('').trim();
+export const draftCore = text => { const {before,after} = planLines(text); return [...before,...after].join('\n').split(/^(?=#{1,6}\s)/m).filter(part => !/^#+\s*확인할 사항/.test(part)).join('').trim(); };
 const plain = text => (text || '').replace(/\s+/g,' ').trim();
 const noticeText = notice => plain([notice.title,notice.summary,notice.officialTask,notice.eligibility,notice.evidence].filter(Boolean).join(' '));
 // Work a chat AI cannot do for the user in the hours left.
@@ -446,6 +467,11 @@ export async function useDeepAgent(kind, notice, context) {
     if (kind === 'production' && plannedHours(resultData.text) > context.plan.hours) {
       correction = '\n\n이전 시도는 할 일 계획의 시간 합계가 ' + context.plan.hours + '시간을 넘었습니다. 합계가 ' + context.plan.hours + '시간 이하가 되도록 줄이세요.';
       continue;
+    }
+    if (kind === 'production' && lacksHours(resultData.text,context)) {
+      correction = '\n\n이전 시도에는 시간을 적은 할 일이 없었습니다. "## ' + context.plan.heading + '" 제목 아래에 "- 1시간: 할 일"처럼 항목마다 시간을 적고, 합계는 ' + context.plan.hours + '시간 이하로 하세요. 공고나 아이디어를 요약하지 말고 초안 전체를 쓰세요.';
+      if (attempt < 2) continue;
+      resultData.text = withPlan(resultData.text,context);
     }
     if (resultData.text?.trim()) {
       // Drop a leading "N월 N일부터 N일까지" phrase; what remains must still be verbatim notice text.

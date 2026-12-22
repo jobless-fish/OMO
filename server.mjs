@@ -12,7 +12,7 @@ import {askedFor, hasEmployment, shortRegion} from './jobs.mjs';
 import {collectOfficial, officialSources, refreshOfficialNotice, keepFullText} from './official.mjs';
 import {paceOf, pacedHours, recommendationStats, traceExperience} from './trace.mjs';
 
-const directory = resolve(process.env.EXPERIENCE_DATA_DIR || '.next-experience');
+const directory = resolve(process.env.EXPERIENCE_DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || '.next-experience');
 await mkdir(directory, {recursive:true});
 const filename = resolve(directory, 'state.json');
 const initial = () => ({profile:{goal:'기획',role:'기타',hours:4}, profileReady:false, cards:{}, runs:[], drafts:{}});
@@ -33,6 +33,9 @@ const activities = snapshot => [...catalog(snapshot),...Object.values(snapshot.a
 const origin = 'http://127.0.0.1:' + (process.env.PORT || 8808);
 // Set when the app is opened to other people. The user name can be anything; only the password is checked.
 const password = process.env.EXPERIENCE_PASSWORD || '';
+const host = process.env.HOST || (process.env.RAILWAY_PROJECT_ID ? '0.0.0.0' : '127.0.0.1');
+// Everyone who opens a shared app works in the same space.
+const shared = Boolean(password) || !['127.0.0.1','localhost','::1'].includes(host);
 const hashed = value => createHash('sha256').update(value).digest();
 function allowed(request) {
   const [scheme,value] = (request.headers.authorization || '').split(' ');
@@ -41,7 +44,7 @@ function allowed(request) {
   return timingSafeEqual(hashed(given.slice(given.indexOf(':') + 1)),hashed(password));
 }
 // Every request that changes something may call the model, so a shared app can cap them per day.
-const dailyLimit = Number(process.env.EXPERIENCE_DAILY_LIMIT) || Infinity;
+const dailyLimit = Number(process.env.EXPERIENCE_DAILY_LIMIT) || (shared ? 150 : Infinity);
 const spent = {day:'',count:0};
 function overLimit() {
   if (spent.day !== today()) Object.assign(spent,{day:today(),count:0});
@@ -273,8 +276,11 @@ async function reviewFile(file, fingerprint, readNotice, trigger = 'inbox', sour
   try { await reviewNotice(next,item,false,today(),undefined,file,trigger,sourcePage); }
   catch (error) {
     entry.attempts = (previous?.fingerprint === fingerprint ? previous.attempts || 0 : 0) + 1;
-    if (entry.attempts < 3) entry.retryAt = Date.now() + 30000;
-    log(next,{kind:'inbox',trigger,file,status:'hold',reason:entry.retryAt ? (trigger === 'official' ? '모델 호출에 실패해 다음 수집 때 다시 시도합니다.' : '모델 호출에 실패해 30초 뒤 다시 시도합니다.') : '모델 호출에 실패했습니다. 파일을 수정하면 다시 검토합니다.'});
+    if (entry.attempts < 3) {
+      entry.retryAt = Date.now() + 30000;
+      if (trigger === 'official') retrySoon = true;
+    }
+    log(next,{kind:'inbox',trigger,file,status:'hold',reason:entry.retryAt ? (trigger === 'official' ? '모델 호출에 실패해 잠시 뒤 다시 시도합니다.' : '모델 호출에 실패해 30초 뒤 다시 시도합니다.') : '모델 호출에 실패했습니다. 파일을 수정하면 다시 검토합니다.'});
     console.error('Inbox review failed:',error.code || error.name);
     return persist(next);
   }
@@ -402,6 +408,8 @@ let collecting = false;
 // A job posting rarely changes once it is up, so its page is read again only after six hours.
 const postingsRead = new Map();
 let syncRequested = false;
+// A notice the model could not judge is tried again after its 30 seconds, not only at the next round.
+let retrySoon = false;
 async function reviewOfficialNotice(received,page) {
   const source = sourceKey(received.source);
   const known = Object.values(state.inboxNotices || {}).find(item => sourceKey(item.source) === source);
@@ -473,6 +481,7 @@ async function syncOfficial() {
     return;
   }
   collecting = true;
+  retrySoon = false;
   try {
     await Promise.all(officialSources.map(async source => {
       const info = officialState[source.id];
@@ -504,7 +513,7 @@ async function syncOfficial() {
     if (syncRequested) {
       syncRequested = false;
       void syncOfficial();
-    }
+    } else if (retrySoon) setTimeout(() => void syncOfficial(),31000).unref();
   }
 }
 const officialInterval = 15 * 60 * 1000;
@@ -882,13 +891,14 @@ function traced() {
 const view = () => ({prepareAhead:state.prepareAhead !== false,ahead:(state.ahead || []).filter(entry => entry.status === 'new'),profile:state.profile,profileReady:state.profileReady,cards:Object.fromEntries(Object.entries(state.cards).filter(([id,card]) => !state.inboxNotices?.[id]?.officialSource || card.officialPolicy === officialPolicyVersion).map(([id,card]) => {
   const item = catalog(state).find(notice => notice.id === id);
   return [id,item ? currentCard(item,card) : card];
-}).concat(Object.entries(postingCards()))),runs:state.runs,drafts:state.drafts,...traced(),pace:paceOf(state.timings),timings:state.timings || {},feedback:state.feedback || {},stats:recommendationStats(state,new Set(orbitLog(state).filter(item => item.kind === 'production' && !item.demo).map(item => item.notice)),Object.entries(postingCards()).filter(([,card]) => card.status === 'recommended').map(([id]) => id)),activities:Object.values(state.activities || {}),notices:catalog(state),goals:availableGoals(state),inboxDirectory:password ? '' : inboxDirectory,officialEnabled,officialSources:Object.values(officialState),activeWork,chat:state.chat || [],conversations:conversations(state),answering,nextOfficialAt:state.profileReady ? nextOfficialAt : null,live,date:today()});
+}).concat(Object.entries(postingCards()))),runs:state.runs,drafts:state.drafts,...traced(),pace:paceOf(state.timings),timings:state.timings || {},feedback:state.feedback || {},stats:recommendationStats(state,new Set(orbitLog(state).filter(item => item.kind === 'production' && !item.demo).map(item => item.notice)),Object.entries(postingCards()).filter(([,card]) => card.status === 'recommended').map(([id]) => id)),activities:Object.values(state.activities || {}),notices:catalog(state),goals:availableGoals(state),inboxDirectory:shared ? '' : inboxDirectory,officialEnabled,officialSources:Object.values(officialState),activeWork,chat:state.chat || [],conversations:conversations(state),answering,shared,nextOfficialAt:state.profileReady ? nextOfficialAt : null,live,date:today()});
 const json = (response,status,value) => {
   response.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
   response.end(JSON.stringify(value));
 };
 createServer(async (request,response) => {
   try {
+    if (request.url === '/healthz') return response.writeHead(200,{'Content-Type':'text/plain'}).end('ok');
     if (password && !allowed(request)) {
       response.writeHead(401,{'WWW-Authenticate':'Basic realm="One More Orbit", charset="UTF-8"','Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});
       return response.end('비밀번호가 필요합니다.');
@@ -1006,4 +1016,4 @@ createServer(async (request,response) => {
     const message = error.code || error.status ? '실행에 실패했습니다. 서버 설정을 확인해 주세요.' : error.message;
     return json(response,400,{error:message});
   }
-}).listen(Number(process.env.PORT || 8808),'127.0.0.1',()=> console.log(origin + ' | ' + (live ? 'Deep Agents' : '로컬 데모')));
+}).listen(Number(process.env.PORT || 8808),host,()=> console.log(origin + ' | ' + (live ? 'Deep Agents' : '로컬 데모')));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {applicationProblem, applicationText, evaluate, experienceSection, generalPublic, planFor, plainApplication, salvagedApplication, withinSteps, withoutPastSentences} from './agent.mjs';
+import {applicationProblem, applicationText, evaluate, experienceSection, generalPublic, planFor, plainApplication, draftCore, lacksHours, plannedHours, salvagedApplication, withPlan, withinSteps, withoutPastSentences} from './agent.mjs';
 import {agreeOn, filesKey, sameText, withReading} from './attachments.mjs';
 import {officialSources, readOfficial} from './official.mjs';
 import {pacedHours, paceOf, recommendationStats, traceExperience} from './trace.mjs';
@@ -104,6 +104,20 @@ test('도구를 되풀이해 한도를 넘긴 시도만 실패한 시도로 넘�
   assert.equal(await withinSteps(async () => { throw new GraphRecursionError('Recursion limit of 24 reached'); }),undefined);
   assert.equal(await withinSteps(async () => '결과'),'결과');
   await assert.rejects(withinSteps(async () => { throw new Error('연결 실패'); }),/연결 실패/);
+});
+
+test('할 일의 시간을 목록과 작은 제목에서 모두 읽고, 시간이 없는 초안을 걸러낸다', () => {
+  const plan = {heading:'첫 주에 할 일',hours:4};
+  assert.equal(plannedHours('## 첫 주에 할 일 (총 4시간)\n### 1시간: 조사\n### 1시간: 설문\n### 2시간: 구체화\n\n## 확인할 사항\n- 24시간 운영'),4);
+  assert.equal(plannedHours('## 첫 주에 할 일\n### 1일차 (2시간)\n- 조사 1시간\n- 정리 1시간\n### 2일차 (2시간)\n- 설계'),4);
+  assert.equal(plannedHours('# 첫 주에 할 일\n# 1시간: 조사\n# 확인할 사항 (30분)'),1);
+  const summary = '# 제안\n첫 주 활동 시간: 4시간';
+  assert.ok(lacksHours(summary,{plan}));
+  assert.ok(!lacksHours(summary,{currentDraft:'## 첫 주에 할 일\n- 1시간: 조사',request:'할 일은 빼 줘'}));
+  assert.ok(lacksHours(summary,{currentDraft:'## 첫 주에 할 일\n- 1시간: 조사',request:'더 짧게'}));
+  const filled = withPlan('# 제안\n\n## 첫 주에 할 일\n- 조사\n\n## 확인할 사항\n- 규격',{plan,idea:{deliverable:'지도 시안'}});
+  assert.equal(filled,'# 제안\n\n## 첫 주에 할 일\n- 4시간: 지도 시안 첫 버전 만들기\n\n## 확인할 사항\n- 규격');
+  assert.equal(draftCore('# 제안\n내용\n## 첫 주에 할 일\n### 1시간: 조사\n## 방법\n지도\n## 확인할 사항\n- 규격'),'# 제안\n내용\n## 방법\n지도');
 });
 
 test('지어낸 과거 문장만 지우고 나머지 초안은 남긴다', () => {
