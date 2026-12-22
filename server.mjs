@@ -831,7 +831,9 @@ async function answer(text,write,signal) {
       const draft = cardsOf('draft').at(-1);
       const current = draft && state.projects?.[draft.notice]?.draft;
       const folio = cardsOf('folio').at(-1)?.folio;
+      const already = findOpportunities({}).items.filter(item => item.status === 'recommended').map(({id,title,closes,closesTime,reason,time}) => ({id,title,closes,closesTime,reason,time}));
       const situation = {
+        recommendedNow:already,
         profileReady:state.profileReady,...(state.profileReady && {profile:state.profile}),
         shownNotices:(cardsOf('notices').at(-1)?.items || []).map(({id,title,closes,status,reason,job},index) => ({number:index + 1,id,title,closes,status,reason,...(job && {job:true})})),
         ...(project && {shownIdeas:{noticeId:ideas.notice,notice:ideas.title,ideas:project.ideas.map(({title,pitch},index) => ({number:index + 1,title,pitch}))}}),
